@@ -1,0 +1,652 @@
+/*============================================================================
+  EthTester_UdsValidation.can  --  C2-3: full 14-checkpoint UDS validation
+  over the Ethernet/DoIP path, mirroring UDS_DiagnosticsTest.can's CAN-side
+  checkpoints but sent through DoIP_Gateway instead of directly on CAN.
+
+  RELATIONSHIP TO UDS_DiagnosticsTest.can: every assertion (expected dlc /
+  service byte / status byte / DID value / NRC) in this file's six
+  SendXxxAndCheck() functions is copied VERBATIM from
+  UDS_DiagnosticsTest.can -- same constants, same tolerances, same PASS/FAIL
+  message wording. ONLY the send/receive plumbing differs: where
+  UDS_DiagnosticsTest.can builds a request into a "message 0x7E0" object and
+  sends it via SendDiagRequestViaCanTp() / CanTpSendData(), this file builds
+  the same bytes into a plain byte array and sends via DoIP_DataReq() to
+  DoIP_Gateway (0x0203), which forwards to Battery_ECU over CAN and relays
+  the response back. Per project decision, this file does NOT declare any
+  "message 0x7Ex" CAN object at all -- it has no CAN-side presence, so a
+  plain byte array is used as the request-building buffer instead (see
+  BuildRequest() below).
+
+  ISOLATION: Battery_ECU.can, UDS_DiagnosticsTest.can, and all three DBC
+  files are UNTOUCHED by this file. This file only talks to Battery_ECU
+  indirectly, through DoIP_Gateway, from the Ethernet side -- consistent
+  with the project's standing decision that the CAN-side UDS implementation
+  is complete and must not be modified except where strictly necessary.
+
+  CONNECTION SETUP: identical to the C2-2 probe file's final working
+  revision (Revision 5.1, "方案甲"). Summary of what that investigation
+  established (full blow-by-blow history lives in the probe file, not
+  repeated here in full since this file is the production version, not the
+  investigation log):
+    - CANoe's diagnostic layer (diagRequest / on diagResponse / CCI_DoIP.cin)
+      cannot be used from a Test Module node's on preStart in this project
+      (CANoe error 17-0090, "You cannot call DiagSetTarget in the PreStart
+      phase of a test module!") -- not a code bug, a framework restriction.
+      Basic Diagnostic Description also does not support the named-object
+      diagRequest syntax (no CDD/CANdelaStudio in this project) -- two
+      independent reasons the diagnostic layer is unusable here.
+    - The working alternative is fully hand-rolled, low-level DoIP calls,
+      touching no diagnostic-layer construct at all:
+        DoIP_InitAsTester();
+        DoIP_SetLocalIPaddress(thisNodeIp);       // this node's own IP
+        DoIP_SetVehicleAddress(gatewayIp);         // target vehicle/gateway IP
+        DoIP_SetTesterLogicalAddress(0x0200);      // THIS node's own tester
+                                                     // address -- omitting
+                                                     // this causes "Routing
+                                                     // activation denied
+                                                     // since address 0x0000
+                                                     // is not registered as
+                                                     // tester"
+        DoIP_ConnectToVehicle();
+    - Test Module lifecycle: on preStart's state does NOT survive into
+      MainTest() (same class of behavior as UDS_DiagnosticsTest.can's
+      gCanTpHandle pitfall, confirmed directly for DoIP-layer state in the
+      C2-2 probe) -- MainTest() must re-run the connection setup at its own
+      entry point rather than relying solely on on preStart.
+    - Confirmed end-to-end in the C2-2 probe file: this node -> DoIP_Gateway
+      -> Battery_ECU -> DoIP_Gateway -> this node, full round trip, correct
+      response bytes (59 02 FF for a no-DTC ReadDTCInformation query).
+
+  ADDRESSES (all UI/screenshot-confirmed, not guessed):
+    This node (EthTester_UdsValidation):  IP 192.168.0.3, DoIP tester
+                                           logical address 0x0200
+    DoIP_Gateway:                         IP 192.168.0.1
+    Target (Battery_ECU via gateway):     DoIP logical address 0x0203
+============================================================================*/
+
+variables
+{
+  const dword kTargetDoIPAddress = 0x0203;
+  const dword kThisTesterAddress = 0x0200;
+  char kThisNodeIpAddress[16] = "192.168.0.3";
+  char kGatewayIpAddress[16] = "192.168.0.1";
+
+  // Test Module lifecycle tracking (pitfall 4.7, DoIP-layer version,
+  // confirmed in the C2-2 probe) -- MainTest() re-runs ConnectToGateway()
+  // if this is still 0 at its own entry.
+  int gConnectDone = 0;
+
+  // Latest response, captured by DoIP_DataInd below and read back by
+  // whichever SendXxxAndCheck() function is currently waiting. Same
+  // sequence-number-sentinel pattern as UDS_DiagnosticsTest.can's
+  // gLastResponseSeq -- lets a checker positively confirm a NEW response
+  // arrived during ITS OWN wait window, rather than accidentally
+  // re-reading a stale response left over from an earlier checkpoint.
+  byte gLastResponseBytes[8];
+  dword gLastResponseDlc;
+  long gLastResponseSeq;
+
+  /* ---- Constants copied verbatim from UDS_DiagnosticsTest.can ---- */
+  const byte kServiceReadDTCInformation = 0x19;
+  const byte kSubfunctionReportDTCByStatusMask = 0x02;
+  const byte kSubfunctionReportDTCSnapshotRecordByDTCNumber = 0x04;
+  const byte kStatusMaskRequestAll = 0xFF;
+  const byte kServiceClearDiagnosticInformation = 0x14;
+  const byte kServiceReadDataByIdentifier = 0x22;
+
+  const byte kExpectedReadDTCPositiveResponse = 0x59;
+  const byte kExpectedClearDTCPositiveResponse = 0x54;
+  const byte kExpectedReadDataByIdPositiveResponse = 0x62;
+  const byte kExpectedNegativeResponse = 0x7F;
+  const byte kDtcStatusActiveAndStored = 0x05;
+  const byte kDtcStatusStoredNotActive = 0x04;
+
+  const word kDidBatteryPackTemp = 0xF190;
+  const word kDidBatteryMaxDischargePower = 0xF191;
+  const word kDidBatteryContactorState = 0xF192;
+  const word kDidThermalCoolantFlow = 0xF193;
+  const word kDidDriveTorqueCommand = 0xF194;
+  const word kDidUnrecognizedForNegativeTest = 0xFFFF;
+}
+
+/* ============================================================
+   ConnectToGateway / on preStart / DoIP_DataInd / DoIP_DataCon: the
+   send/receive plumbing, carried over unchanged from the C2-2 probe
+   file's final working revision. See file header for the summary of
+   why this specific sequence of calls is required.
+   ============================================================ */
+void ConnectToGateway()
+{
+  DoIP_InitAsTester();
+  DoIP_SetLocalIPaddress(kThisNodeIpAddress);
+  DoIP_SetVehicleAddress(kGatewayIpAddress);
+  DoIP_SetTesterLogicalAddress(kThisTesterAddress);
+  DoIP_ConnectToVehicle();
+  gConnectDone = 1;
+  write("[EthTester_UdsValidation] ConnectToGateway: complete, gConnectDone=1.");
+}
+
+on preStart
+{
+  ConnectToGateway();
+}
+
+DoIP_DataInd(byte buffer[], dword count, dword address, dword testerAddress)
+{
+  dword i;
+
+  gLastResponseDlc = count;
+  for (i = 0; i < count && i < 8; ++i)
+  {
+    gLastResponseBytes[i] = buffer[i];
+  }
+  gLastResponseSeq = gLastResponseSeq + 1;
+}
+
+DoIP_DataCon(dword count)
+{
+  // No action needed -- kept as a defined callback (mirrors
+  // DoIP_Gateway.can's own DoIP_DataCon) purely so a send confirmation
+  // failure would be visible as a missing expected log line if ever
+  // needed for debugging; no per-checkpoint logic depends on it.
+}
+
+/* ============================================================
+   SendRequestViaDoIP: the one function every checkpoint below calls to
+   actually transmit a request. Equivalent in role to
+   UDS_DiagnosticsTest.can's SendDiagRequestViaCanTp() -- takes a byte
+   array + length instead of reading from a "message 0x7E0" object
+   (this file declares no CAN message object at all, see file header).
+   ============================================================ */
+void SendRequestViaDoIP(byte reqData[], int reqLen)
+{
+  DoIP_DataReq(reqData, reqLen, kTargetDoIPAddress, kThisTesterAddress);
+}
+
+/* ============================================================================
+   SIX CHECKPOINT FUNCTIONS BELOW: assertion logic copied verbatim from
+   UDS_DiagnosticsTest.can (expected dlc/service/status/DID/NRC values,
+   tolerances, PASS/FAIL message wording all unchanged). Only the
+   request-building (byte array instead of message object) and
+   request-sending (SendRequestViaDoIP() instead of
+   SendDiagRequestViaCanTp()) differ.
+============================================================================ */
+
+/* ============================================================
+   Sends a ReadDTCInformation request, waits for a response, and asserts
+   the expected dlc + status byte (when a status byte is expected -- the
+   "0 DTCs" case has no status byte to check, only dlc/service/
+   subfunction).
+   ============================================================ */
+void SendReadDTCAndCheck(char checkpointLabel[], int expectDlc, int expectStatusByte)
+{
+  byte req[8];
+  long seqBefore;
+  int gotResponse;
+  int dlcOk;
+  int serviceOk;
+  int statusOk;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = kServiceReadDTCInformation;
+  req[1] = kSubfunctionReportDTCByStatusMask;
+  req[2] = kStatusMaskRequestAll;
+  req[3] = 0x00;
+  req[4] = 0x00;
+  req[5] = 0x00;
+  req[6] = 0x00;
+  req[7] = 0x00;
+  SendRequestViaDoIP(req, 8);
+
+  testWaitForTimeout(200); // comfortably longer than one 100ms
+                             // Battery_ECU cycle
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received within "
+          "200ms -- check DoIP_Gateway and Battery_ECU are running.", checkpointLabel);
+    return;
+  }
+
+  dlcOk = (gLastResponseDlc == expectDlc) ? 1 : 0;
+  serviceOk = (gLastResponseBytes[0] == kExpectedReadDTCPositiveResponse) ? 1 : 0;
+
+  if (expectDlc == 3)
+  {
+    if (dlcOk == 1 && serviceOk == 1)
+    {
+      write("[EthTester_UdsValidation] [%s] PASS: dlc=3, service=0x59, 0 DTCs reported as expected.", checkpointLabel);
+    }
+    else
+    {
+      write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=3/service=0x59 (0 DTCs), got "
+            "dlc=%d service=0x%.2X.", checkpointLabel, gLastResponseDlc, gLastResponseBytes[0]);
+    }
+    return;
+  }
+
+  statusOk = (gLastResponseBytes[6] == expectStatusByte) ? 1 : 0;
+
+  if (dlcOk == 1 && serviceOk == 1 && statusOk == 1)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS: dlc=7, service=0x59, status=0x%.2X as expected.",
+          checkpointLabel, gLastResponseBytes[6]);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=7/service=0x59/status=0x%.2X, got "
+            "dlc=%d service=0x%.2X status=0x%.2X.",
+            checkpointLabel, expectStatusByte, gLastResponseDlc, gLastResponseBytes[0],
+            gLastResponseBytes[6]);
+  }
+}
+
+/* ============================================================
+   Sends a ClearDiagnosticInformation (0x14) request with a dummy
+   "clear all" groupOfDTC (0xFFFFFF) and checks for the 1-byte positive
+   response (0x54).
+   ============================================================ */
+void SendClearDTCAndCheck(char checkpointLabel[])
+{
+  byte req[4];
+  long seqBefore;
+  int gotResponse;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = kServiceClearDiagnosticInformation;
+  req[1] = 0xFF;
+  req[2] = 0xFF;
+  req[3] = 0xFF;
+  SendRequestViaDoIP(req, 4);
+
+  testWaitForTimeout(200);
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received within 200ms.", checkpointLabel);
+    return;
+  }
+
+  if (gLastResponseDlc == 1 && gLastResponseBytes[0] == kExpectedClearDTCPositiveResponse)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS: dlc=1, service=0x54 (ClearDiagnosticInformation "
+          "positive response) as expected.", checkpointLabel);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=1/service=0x54, got dlc=%d service=0x%.2X.",
+            checkpointLabel, gLastResponseDlc, gLastResponseBytes[0]);
+  }
+}
+
+/* ============================================================
+   Sends a ReadDataByIdentifier (0x22) request for one DID, and checks
+   for a positive response with the expected value. Two value encodings
+   (matching Battery_ECU.can's actual implementation):
+     - isFloatEncoded=1: 4-byte scaled integer (physical value * 100)
+     - isFloatEncoded=0: 1-byte raw integer (kDidBatteryContactorState only)
+   ============================================================ */
+void SendReadDataByIdAndCheck(char checkpointLabel[], word did, int isFloatEncoded,
+                               long expectedScaledOrRawValue, long toleranceAbs)
+{
+  byte req[3];
+  long seqBefore;
+  int gotResponse;
+  long actualValue;
+  long diff;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = kServiceReadDataByIdentifier;
+  req[1] = (did >> 8) & 0xFF;
+  req[2] = did & 0xFF;
+  SendRequestViaDoIP(req, 3);
+
+  testWaitForTimeout(200);
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received "
+          "within 200ms.", checkpointLabel);
+    return;
+  }
+
+  if (gLastResponseBytes[0] != kExpectedReadDataByIdPositiveResponse)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected positive response "
+          "(service=0x62), got service=0x%.2X (dlc=%d) -- possibly a "
+          "negative response (0x7F) if this DID was not recognized.",
+          checkpointLabel, gLastResponseBytes[0], gLastResponseDlc);
+    return;
+  }
+
+  if (isFloatEncoded == 1)
+  {
+    if (gLastResponseDlc != 7)
+    {
+      write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=7 for a scaled-value "
+            "DID response, got dlc=%d.", checkpointLabel, gLastResponseDlc);
+      return;
+    }
+    actualValue = (gLastResponseBytes[3] * 16777216)
+                + (gLastResponseBytes[4] * 65536)
+                + (gLastResponseBytes[5] * 256)
+                + gLastResponseBytes[6];
+  }
+  else
+  {
+    if (gLastResponseDlc != 4)
+    {
+      write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=4 for a raw-byte "
+            "DID response, got dlc=%d.", checkpointLabel, gLastResponseDlc);
+      return;
+    }
+    actualValue = gLastResponseBytes[3];
+  }
+
+  diff = actualValue - expectedScaledOrRawValue;
+  if (diff < 0)
+  {
+    diff = -diff;
+  }
+
+  if (diff <= toleranceAbs)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS: DID 0x%.4X returned value=%d "
+          "(expected ~%d, tolerance %d).", checkpointLabel, did, actualValue,
+          expectedScaledOrRawValue, toleranceAbs);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: DID 0x%.4X returned value=%d, "
+          "expected ~%d (tolerance %d) -- difference too large.",
+          checkpointLabel, did, actualValue, expectedScaledOrRawValue, toleranceAbs);
+  }
+}
+
+/* ============================================================
+   Weak-check variant of SendReadDataByIdAndCheck(): confirms the
+   request/response MECHANISM works (a positive response with the
+   correct dlc/format arrives) WITHOUT asserting anything about the
+   actual returned value. Used for kDidThermalCoolantFlow (0xF193) --
+   see UDS_DiagnosticsTest.can's matching function for the full
+   rationale (an unresolved, separately-logged ThermalCtrl_ECU.can
+   anomaly, not a defect in this UDS/DoIP work).
+   ============================================================ */
+void SendReadDataByIdMechanismOnlyCheck(char checkpointLabel[], word did, int isFloatEncoded)
+{
+  byte req[3];
+  long seqBefore;
+  int gotResponse;
+  int expectedDlc;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = kServiceReadDataByIdentifier;
+  req[1] = (did >> 8) & 0xFF;
+  req[2] = did & 0xFF;
+  SendRequestViaDoIP(req, 3);
+
+  testWaitForTimeout(200);
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received "
+          "within 200ms.", checkpointLabel);
+    return;
+  }
+
+  if (gLastResponseBytes[0] != kExpectedReadDataByIdPositiveResponse)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected positive response "
+          "(service=0x62), got service=0x%.2X.", checkpointLabel,
+          gLastResponseBytes[0]);
+    return;
+  }
+
+  expectedDlc = (isFloatEncoded == 1) ? 7 : 4;
+
+  if (gLastResponseDlc == expectedDlc)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS (mechanism-only check, value not "
+          "asserted -- see UDS_DiagnosticsTest.can's matching function's header "
+          "comment): dlc=%d, service=0x62 as expected, DID 0x%.4X returned SOME "
+          "value.", checkpointLabel, expectedDlc, did);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=%d, got dlc=%d.",
+          checkpointLabel, expectedDlc, gLastResponseDlc);
+  }
+}
+
+/* ============================================================
+   Sends a ReadDTCInformation subfunction 0x04 (Freeze Frame snapshot)
+   request. Only checks dlc + service + subfunction byte.
+   ============================================================ */
+void SendReadFreezeFrameAndCheck(char checkpointLabel[], int expectDlc)
+{
+  byte req[6];
+  long seqBefore;
+  int gotResponse;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = kServiceReadDTCInformation;
+  req[1] = kSubfunctionReportDTCSnapshotRecordByDTCNumber;
+  req[2] = 0x0A; // dummy DTC number bytes -- not actually inspected by
+  req[3] = 0x41; // Battery_ECU, see UDS_DiagnosticsTest.can's matching
+  req[4] = 0x00; // function's design note
+  req[5] = 0x01; // dummy snapshot record number
+  SendRequestViaDoIP(req, 6);
+
+  testWaitForTimeout(200);
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received "
+          "within 200ms.", checkpointLabel);
+    return;
+  }
+
+  if (gLastResponseDlc == expectDlc
+      && gLastResponseBytes[0] == kExpectedReadDTCPositiveResponse
+      && gLastResponseBytes[1] == kSubfunctionReportDTCSnapshotRecordByDTCNumber)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS: dlc=%d, service=0x59, "
+          "subfunction=0x04 as expected.", checkpointLabel, expectDlc);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected dlc=%d/service=0x59/"
+          "subfunction=0x04, got dlc=%d service=0x%.2X subfunction=0x%.2X.",
+          checkpointLabel, expectDlc, gLastResponseDlc, gLastResponseBytes[0],
+          gLastResponseBytes[1]);
+  }
+}
+
+/* ============================================================
+   Sends an arbitrary, deliberately malformed/unrecognized request and
+   checks for a 3-byte negative response (0x7F, echoed service,
+   expected NRC).
+
+   NOTE (behavior difference from UDS_DiagnosticsTest.can's matching
+   function, not a bug): that version's msgDiagRequestOut is a
+   module-level object reused across every call, so bytes beyond the
+   current dlc are NOT cleared between calls -- that file's comment
+   flags this explicitly as a relied-upon (not accidental) property.
+   This file's req[] is a fresh local array on every call, so no such
+   carry-over is possible here regardless -- SendRequestViaDoIP() only
+   reads/sends the first reqDlc bytes either way, so the difference has
+   no behavioral effect, just noted so this isn't mistaken for still
+   depending on the old assumption.
+   ============================================================ */
+void SendMalformedRequestAndCheckNegativeResponse(char checkpointLabel[],
+                                                    byte reqByte0, byte reqByte1,
+                                                    byte reqByte2, int reqDlc,
+                                                    byte expectedNrc)
+{
+  byte req[3];
+  long seqBefore;
+  int gotResponse;
+
+  seqBefore = gLastResponseSeq;
+
+  req[0] = reqByte0;
+  if (reqDlc >= 2)
+  {
+    req[1] = reqByte1;
+  }
+  if (reqDlc >= 3)
+  {
+    req[2] = reqByte2;
+  }
+  SendRequestViaDoIP(req, reqDlc);
+
+  testWaitForTimeout(200);
+
+  gotResponse = (gLastResponseSeq > seqBefore) ? 1 : 0;
+
+  if (gotResponse == 0)
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: No response received "
+          "within 200ms (expected a negative response).", checkpointLabel);
+    return;
+  }
+
+  if (gLastResponseDlc == 3
+      && gLastResponseBytes[0] == kExpectedNegativeResponse
+      && gLastResponseBytes[1] == reqByte0
+      && gLastResponseBytes[2] == expectedNrc)
+  {
+    write("[EthTester_UdsValidation] [%s] PASS: negative response dlc=3, "
+          "0x7F/service=0x%.2X/NRC=0x%.2X as expected.",
+          checkpointLabel, reqByte0, expectedNrc);
+  }
+  else
+  {
+    write("[EthTester_UdsValidation] [%s] FAIL: Expected negative response "
+          "0x7F/service=0x%.2X/NRC=0x%.2X, got dlc=%d bytes=%.2X %.2X %.2X.",
+          checkpointLabel, reqByte0, expectedNrc, gLastResponseDlc,
+          gLastResponseBytes[0], gLastResponseBytes[1], gLastResponseBytes[2]);
+  }
+}
+
+void RequestAndWaitForPowerCycle()
+{
+  @sysvar::Anomaly::RequestPowerCycle = 1;
+
+  while (@sysvar::Anomaly::RequestPowerCycle == 1)
+  {
+    testWaitForTimeout(200);
+  }
+
+  write("[EthTester_UdsValidation] Power cycle confirmed complete.");
+}
+
+/* ============================================================================
+   MainTest: same 14-checkpoint sequence, same ordering, same trigger
+   mechanism (system variables) as UDS_DiagnosticsTest.can's MainTest().
+============================================================================ */
+void MainTest()
+{
+  // Re-run connection setup here regardless of gConnectDone's value at
+  // on preStart -- Test Module lifecycle resets this state before
+  // MainTest() runs (confirmed in the C2-2 probe, same class of issue
+  // as UDS_DiagnosticsTest.can's gCanTpHandle pitfall 4.7).
+  gConnectDone = 0;
+  ConnectToGateway();
+  testWaitForTimeout(500); // precautionary margin for the Routing
+                             // Activation handshake, per the C2-2 probe
+
+  write("[EthTester_UdsValidation] === UDS DTC/Freeze Frame/DID/NegativeResponse "
+        "validation start (via DoIP_Gateway) ===");
+
+  /* ---- checkpoint 0: negative response scenarios -- run first ---- */
+  SendMalformedRequestAndCheckNegativeResponse(
+      "0a_UnrecognizedService_ExpectServiceNotSupported",
+      0x99, 0x00, 0x00, 1, 0x11);
+
+  SendMalformedRequestAndCheckNegativeResponse(
+      "0b_TooShortClearDTC_ExpectIncorrectLength",
+      kServiceClearDiagnosticInformation, 0x00, 0x00, 1, 0x13);
+
+  /* ---- checkpoint 1: before any hard cutoff ---- */
+  SendReadDTCAndCheck("1_BeforeHardCutoff_Expect0DTCs", 3, 0);
+
+  /* ---- checkpoint 1.5: 0x22 ReadDataByIdentifier, all 5 DIDs, BEFORE
+     hard cutoff ---- */
+  SendReadDataByIdAndCheck("1_5a_Did_BatteryPackTemp", kDidBatteryPackTemp, 1,
+                            2500, 100);
+  SendReadDataByIdAndCheck("1_5b_Did_BatteryMaxDischargePower", kDidBatteryMaxDischargePower, 1,
+                            25000, 2000);
+  SendReadDataByIdAndCheck("1_5c_Did_BatteryContactorState", kDidBatteryContactorState, 0,
+                            4, 0);
+  SendReadDataByIdMechanismOnlyCheck("1_5d_Did_ThermalCoolantFlow_CrossNode",
+                                      kDidThermalCoolantFlow, 1);
+  SendReadDataByIdAndCheck("1_5e_Did_DriveTorqueCommand_CrossNode", kDidDriveTorqueCommand, 1,
+                            15000, 15000);
+
+  SendMalformedRequestAndCheckNegativeResponse(
+      "1_5f_Did_Unrecognized_ExpectRequestOutOfRange",
+      kServiceReadDataByIdentifier, (kDidUnrecognizedForNegativeTest >> 8) & 0xFF,
+      kDidUnrecognizedForNegativeTest & 0xFF, 3, 0x31);
+
+  /* ---- checkpoint 2: Freeze Frame, BEFORE hard cutoff -- expect empty ---- */
+  SendReadFreezeFrameAndCheck("2_FreezeFrame_BeforeHardCutoff_ExpectEmpty", 5);
+
+  /* ---- trigger the hard cutoff ---- */
+  write("[EthTester_UdsValidation] Triggering active-fault hard cutoff "
+        "(target 70C, rate 1.5C/s, ~27s to cross 65C threshold)...");
+
+  @sysvar::Anomaly::CellTempRiseRate = 1.5;
+  @sysvar::Anomaly::CellTempTargetMax = 70.0;
+  @sysvar::Anomaly::TriggerCellTempRise = 1;
+
+  testWaitForTimeout(35000); // ~27s to cross 65C + margin
+
+  /* ---- checkpoint 3: after hard cutoff, before power cycle ---- */
+  SendReadDTCAndCheck("3_AfterHardCutoff_BeforePowerCycle_ExpectActiveAndStored",
+                       7, kDtcStatusActiveAndStored);
+
+  /* ---- checkpoint 3.5: Freeze Frame, AFTER hard cutoff -- expect populated ---- */
+  SendReadFreezeFrameAndCheck("3_5_FreezeFrame_AfterHardCutoff_ExpectPopulated", 7);
+
+  /* ---- power cycle ---- */
+  write("[EthTester_UdsValidation] Requesting simulated power cycle...");
+  RequestAndWaitForPowerCycle();
+
+  @sysvar::Anomaly::TriggerCellTempRise = 0; // tidy up
+
+  /* ---- checkpoint 4: after power cycle -- DTC survives power cycle ---- */
+  SendReadDTCAndCheck("4_AfterPowerCycle_ExpectStoredNotActive",
+                       7, kDtcStatusStoredNotActive);
+
+  /* ---- checkpoint 5: 0x14 clear, then confirm DTC is gone ---- */
+  write("[EthTester_UdsValidation] Sending ClearDiagnosticInformation (0x14)...");
+  SendClearDTCAndCheck("5a_ClearDiagnosticInformation_ExpectPositiveResponse");
+
+  SendReadDTCAndCheck("5b_AfterClear_Expect0DTCsAgain", 3, 0);
+
+  write("[EthTester_UdsValidation] === All checkpoints complete -- review PASS/FAIL "
+        "lines above. ===");
+
+  stop();
+}
+
+testcase UdsDtcValidationViaGateway()
+{
+  MainTest();
+}

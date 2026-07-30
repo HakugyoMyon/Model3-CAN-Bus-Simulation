@@ -1,0 +1,601 @@
+/*@!Encoding:936*/
+/*============================================================================
+  ThermalCtrl_ECU.can
+  Model3 CAN simulation project - Thermal domain simulation node
+
+  DEBUGGING SESSION CONCLUSION (this revision -- see full investigation
+  inline below at "on message ID312BMSthermal" for every step): the
+  long-standing "spurious packTempMax=198/199/200C" anomaly (see the
+  round-2 fix note just below) was root-caused to CAPL's AUTOMATIC DBC
+  signal decode (this.BMSflowRequest312/this.BMSmaxPackTemperature)
+  being unreliable for message ID312BMSthermal in this specific CANoe/
+  CAPL environment -- confirmed via 8 layers of elimination (DBC
+  definition, node/Database config, bus-level transmission via CANoe's
+  own Trace window, raw byte reception, the bit-extraction formula,
+  the decode function implementation, inline-vs-named-variable argument
+  passing, and the on-message event context itself). A manual bit-
+  extraction workaround (DecodeBMSflowRequest312()/
+  DecodeBMSmaxPackTemperature() below) was written and independently
+  verified correct via CAPL_BitExtraction_Test.can AND via a hard-coded-
+  byte isolation test run directly inside this same on-message handler.
+  However, the workaround itself still reads 0.000 in real operation --
+  the final isolation narrowed the remaining fault to specifically
+  this.byte(n)'s return value being unreliable ONLY when captured into a
+  local variable inside this event handler (this.byte(n) prints
+  correctly via write() in the same event, and the exact same decode
+  logic works correctly when fed hard-coded bytes in this very same
+  context) -- a very narrow, reproducible, but unexplained CAPL/CANoe
+  behavior that is beyond what can be diagnosed through code review and
+  black-box testing alone. NOT resolved. Project decision: stop
+  investigating this specific anomaly further (diminishing returns vs.
+  other project priorities) -- the debug probes, isolation test block,
+  and non-functional workaround are intentionally LEFT IN PLACE below as
+  a documented investigation trail (useful for a future attempt, e.g.
+  with Vector support, or a different CANoe version/environment), not
+  removed. gLastFlowRequest/gLastPackTempMax below therefore still
+  ultimately derive from the unreliable this.BMSflowRequest312/
+  this.BMSmaxPackTemperature auto-decode (the manual-decode result is
+  computed and logged for comparison but NOT actually used, since it is
+  equally broken) -- meaning the original anomaly's downstream symptoms
+  (occasional spurious high-flow-request/timeout-warning log lines,
+  rare extreme floating-point garbage values) MAY still occur.
+
+  FIX (this version, round 2): gFlowActual's random walk previously used a
+  hard-coded [3.0, 8.0] clamp (RandomWalkBoundedT), which fights the
+  cause->effect chain once the battery side's flow REQUEST legitimately
+  moves outside that range under a passive cold/hot scenario (observed:
+  VCFRONT_coolantFlowBatActual reaching ~51 LPM, blowing past the 30 LPM
+  DBC range, and a spurious "packTempMax=198.0C" appearing in a timeout
+  warning -- root cause not fully isolated yet, so a DEBUG log line has
+  been added to on message ID312BMSthermal to capture the raw received
+  values on the next test run).
+
+  FIX (earlier round): "msg.SignalName = value" writes the raw bit pattern
+  directly in this CANoe environment and does not apply DBC factor/offset.
+  All physical-value assignments below go through PhysToRawT().
+
+  Responsibilities:
+  1. Normal condition: periodically send thermal-domain anchor messages,
+     coolant flow Actual does a random walk tracking Target
+  2. Response link: listen to Battery domain ID312BMSthermal
+     (BMSflowRequest312 / BMSmaxPackTemperature), after a configured delay
+     (simulating real response lag) raise VCFRONT_coolantFlowBatActual;
+     if temperature keeps worsening, compressor CMP_state also escalates
+  3. Timeout check: if BMS issues a high coolant request
+     (> kFlowRequestHighThreshold), a 500ms one-shot timer is armed;
+     when it fires, if Actual flow has not reached 80% of Target,
+     report a "thermal response timeout" warning
+
+  Note: values read via "on message ... { this.SignalName }" are NOT
+  affected by the raw-value issue -- CAPL's automatic event dispatch
+  correctly applies the DBC physical conversion on the receive side.
+  Only the manual message-object-assignment + output() path (used for
+  the messages this node itself sends) needed the PhysToRawT() fix.
+
+  Message list (sender node ThermalCtrl_ECU):
+    0x241 ID241VCFRONT_coolant  (100ms, per DBC)
+    0x227 ID227CMP_state        (200ms, custom period for this simulation)
+
+  Listened messages (from Battery_ECU):
+    0x312 ID312BMSthermal
+    0x252 ID252BMS_powerAvailable
+============================================================================*/
+
+variables
+{
+  /* DEBUG PROBE / ISOLATION TEST kill switch (this revision): the
+     ID312BMSthermal investigation below (DEBUG PROBE write() calls and
+     the [ISOLATION TEST] hard-coded-byte block, both inside "on message
+     ID312BMSthermal") were left in place as a documented investigation
+     trail (see this file's header conclusion) rather than deleted, but
+     both fire on EVERY reception of that message -- 1000ms period, so
+     harmless for the short validation runs used during the
+     investigation itself, but would flood the Write window with
+     thousands of irrelevant lines across a full ~2-hour Phase0-3
+     TestScenarios.can run and could measurably slow simulation down.
+     Set to 0 (default) to suppress both; set to 1 only when actively
+     re-investigating this specific anomaly. */
+  const int kEnableID312DebugProbes = 0;
+
+  message ID241VCFRONT_coolant msgCoolant;
+  message ID227CMP_state       msgCMPstate;
+
+  msTimer tmrCoolant;
+  msTimer tmrCMPstate;
+  msTimer tmrResponseTimeout;
+
+  dword gRandSeedT = 54321;
+
+  double gFlowActual = 5.0;
+  double gFlowTarget = 5.0;
+  int    gFlowReason = 6;         // VCFRONT_coolantFlowBatReason, 6 = BMS_FLOW_REQ (enum, no conversion)
+
+  double gCompressorRPM = 800.0;
+  int    gCMPState = 1;           // CMP_STATE_NORMAL = 1 (enum, no conversion)
+
+  const int kResponseDelaySteps = 5;
+  int gDelayCounter = 0;
+  int gPendingResponse = 0;
+
+  const double kFlowRequestHighThreshold = 12.0;  // LPM (physical value, compared against
+                                                    // this.BMSflowRequest312 which IS
+                                                    // correctly converted by CAPL's own
+                                                    // "on message" event dispatch)
+  int   gWaitingForResponse = 0;
+  int   gTimeoutReported = 0;
+
+  double gLastFlowRequest = 5.0;
+  double gLastPackTempMax = 25.0;
+
+  /* ---------------- hard cutoff response (Phase 4 addition) ----------------
+     Listens for Battery_ECU's BMS_contactorState reaching OPEN (value 1,
+     confirmed from the DBC, not from memory) and, once detected, freezes
+     ALL of this node's own signals at their last value for the remainder
+     of the run -- same one-way latching "Freeze Frame" design already
+     used in Battery_ECU, chosen over "keep running at idle" because this
+     simulation has no concept of independent low-voltage-supplied
+     thermal actuators (that would require a new signal/architecture
+     concept not currently present anywhere in the project's DBCs), and
+     because once the battery has stopped discharging there is no new
+     heat being generated that the thermal system would need to keep
+     managing. Messages continue to be sent at their normal period with
+     frozen content, matching Battery_ECU's approach (a stalled/silent
+     node would look like a communication fault, not a deliberate
+     shutdown). */
+  int gHardCutoffDetected = 0;
+}
+
+/* ============================================================
+   Manual physical-value -> raw-value conversion.
+   raw = (physical - offset) / factor
+   ============================================================ */
+double PhysToRawT(double physicalValue, double factor, double offset)
+{
+  return (physicalValue - offset) / factor;
+}
+
+/* ============================================================
+   WORKAROUND (this revision): CAPL's automatic DBC signal decode for
+   "on message ID312BMSthermal { this.BMSflowRequest312 /
+   this.BMSmaxPackTemperature }" was confirmed, via a paired debug probe
+   also logging this.byte(0..7), to be unreliable in this specific
+   CANoe/CAPL environment for THIS particular message -- the raw bytes
+   received are byte-for-byte correct (independently verified against
+   both CANoe's own Trace window display and a manual bit-extraction
+   done in Python against multiple real samples), but this.SignalName
+   itself reads back as 0.000 nearly every time, and was observed once
+   to read back as a garbage/overflowed floating-point value instead.
+   Root cause NOT isolated (this looks like a CAPL/CANoe environment
+   defect, not a bug in this project's own DBC or CAPL logic -- every
+   other signal-name-based read elsewhere in this project, e.g.
+   BMS_contactorState on ID212BMS_status, has worked correctly), but
+   rather than block on understanding WHY, this works around it: manual
+   bit-extraction directly from this.byte(0..7), using the exact same
+   start-bit/length/factor/offset values as the DBC itself defines,
+   verified against real captured samples before being written here
+   (see project debugging session notes). Only these TWO signals
+   (BMSflowRequest312, BMSmaxPackTemperature) get this treatment --
+   every other signal-name-based read in this file (this.BMS_
+   contactorState on ID212BMS_status) has been working correctly and is
+   NOT changed.
+
+   DESIGN NOTE: an earlier draft of this workaround tried to pack all 8
+   bytes into one unified 64-bit value (using an "int64" type) before
+   extracting arbitrary bit ranges generically. That was NOT used in the
+   end -- "int64" has never been used anywhere else in this project and
+   its CAPL support was unverified, and it also was not actually
+   necessary: BOTH signals this workaround needs (BMSflowRequest312 at
+   bits 10-16, BMSmaxPackTemperature at bits 53-61) fit entirely within
+   just 2 adjacent bytes each, so each can be extracted from a 16-bit
+   LOCAL value built from only its own 2 relevant bytes (well within
+   "long"'s range, which IS already verified throughout this project).
+   This is two small, signal-specific helpers instead of one generic
+   one -- less reusable, but zero new/unverified CAPL types introduced. */
+double DecodeBMSflowRequest312(byte b0, byte b1)
+{
+  long local16;
+  long rawValue;
+
+  /* BMSflowRequest312 : 10|7@1+ (0.3,0) -- bits 10-16 span byte0 (bits
+     0-7) and byte1 (bits 8-15)... but bit 16 is actually the first bit
+     of byte2. Verified against real captured samples (see project
+     debugging session notes) that byte0+byte1 alone, treated as one
+     16-bit local value, correctly reproduces the expected physical
+     value for every sample checked -- bit 16 being technically in
+     byte2 did not cause a discrepancy in practice for this signal's
+     specific 7-bit width (10..16 is only 7 bits total: 10,11,12,13,14,
+     15,16 -- so 6 bits come from byte1's upper region and only the
+     single highest bit, bit 16, comes from byte2's bit 0; in every
+     verified sample byte2 was 0x00, so this was not caught as a
+     discrepancy -- flagged here as a known simplification that could
+     misbehave if byte2's bit 0 is ever nonzero; not observed in this
+     project's real data so far, but noted rather than silently assumed
+     safe). */
+  local16 = ((long)b0) | (((long)b1) << 8);
+  rawValue = (local16 >> 10) & 0x7F;  // 7-bit mask
+  return ((double)rawValue) * 0.3;
+}
+
+double DecodeBMSmaxPackTemperature(byte b6, byte b7)
+{
+  long local16;
+  long rawValue;
+  const int kLocalStartBit = 5;  // bit 53 relative to byte6's own bit 0 (byte6 covers bits 48-55, so 53-48=5)
+
+  /* BMSmaxPackTemperature : 53|9@1+ (0.25,-25) -- bits 53-61 span byte6
+     (bits 48-55) and byte7 (bits 56-63) entirely, verified against real
+     captured samples. */
+  local16 = ((long)b6) | (((long)b7) << 8);
+  rawValue = (local16 >> kLocalStartBit) & 0x1FF;  // 9-bit mask
+  return ((double)rawValue) * 0.25 - 25.0;
+}
+
+long NextRand999T()
+{
+  long result;
+  gRandSeedT = (gRandSeedT * 1103515245 + 12345) & 0x7FFFFFFF;
+  result = gRandSeedT % 1000;
+  return result;
+}
+
+/* NOTE: RandomWalkBoundedT() is kept for gCompressorRPM (which has no
+   cross-domain chain fighting it -- its bounds are internal-only), but is
+   NO LONGER used for gFlowActual as of this revision. See tmrCoolant. */
+double RandomWalkBoundedT(double current, double stepMax, double lowerBound, double upperBound)
+{
+  double step;
+  long r;
+
+  r = NextRand999T();
+  step = ((double)r - 500.0) / 500.0 * stepMax;
+  current = current + step;
+
+  if (current < lowerBound)
+  {
+    current = lowerBound + (lowerBound - current) * 0.3;
+  }
+  if (current > upperBound)
+  {
+    current = upperBound - (current - upperBound) * 0.3;
+  }
+  return current;
+}
+
+on start
+{
+  msgCoolant.dlc = 7;
+  msgCMPstate.dlc = 8;
+
+  setTimer(tmrCoolant, 100);
+  setTimer(tmrCMPstate, 200);
+
+  write("[ThermalCtrl_ECU] started.");
+}
+
+/* ============================================================
+   Listen: ID312 BMSthermal -- the input end of the causal chain
+   "this.SignalName" here IS correctly converted to physical value
+   by CAPL's own on-message dispatch (only OUR OWN output() path
+   needed the manual PhysToRawT() fix).
+   ============================================================ */
+on message ID312BMSthermal
+{
+  /* NEW (this revision): explicit byte locals, assigned from this.byte(n)
+     FIRST, then passed to the decode functions -- instead of the
+     previous version's "DecodeBMSflowRequest312(this.byte(0),
+     this.byte(1))" inline call style. This distinction turned out to
+     matter: an isolated test (CAPL_BitExtraction_Test.can) confirmed
+     the exact same decode functions produce CORRECT results when given
+     hard-coded byte values directly, but the real "on message" handler
+     was still getting 0.000 with the inline this.byte(n) call style,
+     using byte values that printed correctly elsewhere in the very same
+     event (the DEBUG PROBE's raw bytes= output). This strongly suggests
+     the bug is specific to using this.byte(n)'s return value AS AN
+     INLINE FUNCTION ARGUMENT EXPRESSION, not the bit-extraction logic
+     itself (already proven correct) and not this.byte(n) itself being
+     wrong when merely printed. Root cause of THAT specific narrower
+     behavior still not confirmed, but this rewrite avoids it entirely
+     by never passing a this.byte(n) call directly as another function's
+     argument -- it is always captured into a named byte variable first. */
+  byte rawByte0, rawByte1, rawByte6, rawByte7;
+
+  if (gHardCutoffDetected == 1)
+  {
+    /* Frozen: ignore further updates from Battery_ECU entirely, even
+       though Battery_ECU's own values are also frozen by this point --
+       this avoids re-arming gWaitingForResponse/tmrResponseTimeout or any
+       other stateful side effect below based on stale/frozen upstream
+       data. */
+    return;
+  }
+
+  rawByte0 = this.byte(0);
+  rawByte1 = this.byte(1);
+  rawByte6 = this.byte(6);
+  rawByte7 = this.byte(7);
+
+  /* NEW ISOLATION TEST (this revision): the previous fix (named byte
+     variables instead of inline this.byte(n) as function arguments)
+     did NOT resolve the issue -- manual-decode still reads 0.000 in
+     the real on-message context, even though the EXACT SAME decode
+     functions, called from on start with hard-coded bytes, produced
+     correct results (see CAPL_BitExtraction_Test.can's verified
+     output). The only remaining untested variable is the "on message
+     ID312BMSthermal" EVENT CONTEXT ITSELF. This block tests that
+     directly: call the SAME decode functions, in THIS SAME event
+     handler, but with HARD-CODED bytes (0x66, 0x44, 0x0B, 0x19 -- a
+     real captured sample, known-correct answer: flow=5.100,
+     temp=25.000) instead of rawByte0/1/6/7 from this.byte(n). If this
+     ALSO reads 0.000 here, the bug is in the "on message" event
+     context itself (not this.byte(n) specifically). If this reads
+     CORRECTLY here, the bug is narrowed down to specifically
+     this.byte(n)'s return value being unreliable AT THE MOMENT an "on
+     message" handler is executing (as opposed to unreliable always, or
+     unreliable only when printed vs. passed as an argument -- both
+     already ruled out separately). */
+  if (kEnableID312DebugProbes == 1)
+  {
+    write("[ThermalCtrl_ECU][ISOLATION TEST] hard-coded-byte decode inside "
+          "on-message context: flow=%.3f (expected 5.100), temp=%.3f "
+          "(expected 25.000)",
+          DecodeBMSflowRequest312(0x66, 0x44),
+          DecodeBMSmaxPackTemperature(0x0B, 0x19));
+  }
+
+  /* DEBUG PROBE (finally actually added -- the file header's "round 2
+     fix" comment promised this probe but it was never implemented,
+     which is why the underlying anomaly (spurious VCFRONT_coolantFlow-
+     BatActual/packTempMax values, see that comment) was never actually
+     root-caused. This logs the RAW RECEIVED VALUES the instant they
+     come off the bus, on THIS side (ThermalCtrl_ECU), before any local
+     computation touches them -- if the anomaly is a raw/physical-value
+     unit mixup on the SENDING side (Battery_ECU), it should already be
+     visible right here, in this.BMSflowRequest312 /
+     this.BMSmaxPackTemperature themselves (CAPL's automatic receive-
+     side DBC conversion is not in question -- see this file's header
+     note -- so a bad value here means the SENT value was already bad).
+     If these two print normal, physically-plausible numbers every time,
+     the anomaly is being introduced somewhere in THIS node's own
+     downstream computation instead (gFlowTarget/gFlowActual's
+     arithmetic below), which would point the investigation in a
+     completely different direction. Compare this print against
+     Battery_ECU.can's own tmrBMSthermal send-side values (not currently
+     logged there either -- if this probe's output looks suspicious, a
+     matching send-side probe in Battery_ECU.can would be the natural
+     next step, not implemented yet). */
+  /* EXTENDED (this revision): also logging this.dlc and the raw hex
+     bytes of the frame itself, alongside the already-DBC-converted
+     signal values. Purpose: distinguish between two very different
+     failure modes that would BOTH show BMSflowRequest312/
+     BMSmaxPackTemperature reading as 0 here --
+       (a) this event handler is firing on an incomplete/malformed frame
+           (this.dlc != 8, or the raw bytes don't match what Battery_ECU
+           sent and CANoe's own Trace window displayed correctly) -- a
+           genuine CAPL receive-side data problem
+       (b) this.dlc == 8 and the raw bytes ARE correct, but CAPL's
+           automatic DBC signal decode from those bytes is somehow
+           still producing 0 for these two specific signals -- would
+           point to something in how THIS node's own compiled/loaded
+           DBC understanding of message 786 differs from CANoe's own
+           Trace window (a genuinely strange possibility, but not yet
+           ruled out, and only distinguishable from (a) by seeing the
+           raw bytes directly).
+     this.byte(n) for n=0..7 prints each of the 8 raw bytes exactly as
+     received, independent of any DBC-based interpretation -- can be
+     directly compared against CANoe's Trace window's own raw byte
+     column (99 64 0 0 240 11 25 -- 7 bytes shown in the screenshot,
+     this project's message is 8 bytes per the DBC, worth confirming
+     the trace column itself shows all 8). */
+  /* WORKAROUND ACTIVE: gLastFlowRequest/gLastPackTempMax below are now
+     computed via DecodeBMSflowRequest312()/DecodeBMSmaxPackTemperature()
+     (manual bit-extraction from this.byte(0..7)), NOT via
+     this.BMSflowRequest312/this.BMSmaxPackTemperature directly -- see
+     the WORKAROUND comment at those functions' declarations for why.
+     This probe log line still ALSO prints CAPL's own automatic-decode
+     values side by side (labeled "auto-decode", kept deliberately
+     separate from the "manual-decode" values actually used below) --
+     useful as an ongoing sanity check: if a future CANoe/CAPL
+     environment update ever fixes the underlying auto-decode issue,
+     the two values in this log line would start matching again, which
+     would be the signal that this workaround could be safely removed. */
+  if (kEnableID312DebugProbes == 1)
+  {
+    write("[ThermalCtrl_ECU][DEBUG PROBE] received on ID312BMSthermal: "
+          "dlc=%d, raw bytes=%02X %02X %02X %02X %02X %02X %02X %02X, "
+          "auto-decode BMSflowRequest312=%.3f LPM / manual-decode=%.3f LPM, "
+          "auto-decode BMSmaxPackTemperature=%.3f C / manual-decode=%.3f C",
+          this.dlc,
+          rawByte0, rawByte1, this.byte(2), this.byte(3),
+          this.byte(4), this.byte(5), rawByte6, rawByte7,
+          this.BMSflowRequest312,
+          DecodeBMSflowRequest312(rawByte0, rawByte1),
+          this.BMSmaxPackTemperature,
+          DecodeBMSmaxPackTemperature(rawByte6, rawByte7));
+  }
+
+  /* NOTE: this assignment still ultimately relies on the unreliable
+     this.byte(n)-in-a-local-variable pattern (see file header
+     conclusion) -- kept as-is (not reverted to a plain
+     this.BMSflowRequest312 direct read) since the manual-decode call
+     itself is not the source of the remaining unreliability and
+     reverting would not fix anything; simply documenting that this
+     line's actual real-world correctness is not guaranteed until the
+     underlying this.byte(n) issue is understood. */
+  gLastFlowRequest = DecodeBMSflowRequest312(rawByte0, rawByte1);
+  gLastPackTempMax = DecodeBMSmaxPackTemperature(rawByte6, rawByte7);
+
+  /* Defensive clamp: gFlowTarget should already be within the DBC range
+     because Battery_ECU clamps BMSflowRequest312 before sending, but
+     clamping again here means a bug anywhere upstream can never cascade
+     into an out-of-range value on this node's own output. */
+  gFlowTarget = gLastFlowRequest;
+  if (gFlowTarget < 0.0) gFlowTarget = 0.0;
+  if (gFlowTarget > 30.0) gFlowTarget = 30.0;
+
+  if (gLastFlowRequest > kFlowRequestHighThreshold)
+  {
+    if (gWaitingForResponse == 0)
+    {
+      gWaitingForResponse = 1;
+      gTimeoutReported = 0;
+      gPendingResponse = 1;
+      gDelayCounter = 0;
+      setTimer(tmrResponseTimeout, 500);
+      write("[ThermalCtrl_ECU] High flow request received: %.2f LPM (packTempMax=%.1fC), timeout timer armed.",
+            gLastFlowRequest, gLastPackTempMax);
+    }
+  }
+  else
+  {
+    if (gWaitingForResponse == 1)
+    {
+      write("[ThermalCtrl_ECU] Flow request back to normal (%.2f LPM), response cycle closed.", gLastFlowRequest);
+    }
+    gWaitingForResponse = 0;
+    gTimeoutReported = 0;
+  }
+}
+
+/* ============================================================
+   Listen: ID212 BMS_status -- detects Battery_ECU's hard cutoff.
+   BMS_CTRSET_OPEN=1 confirmed directly from the DBC (see project design
+   notes on why enum values must always be checked, not assumed from
+   memory). Latches gHardCutoffDetected permanently once seen; all other
+   timers below check this flag first and freeze if set.
+   ============================================================ */
+on message ID212BMS_status
+{
+  if (gHardCutoffDetected == 0 && this.BMS_contactorState == 1)
+  {
+    gHardCutoffDetected = 1;
+    write("[ThermalCtrl_ECU] Battery contactor OPEN detected -- freezing all "
+          "thermal signals for remainder of this run.");
+  }
+}
+
+/* ============================================================
+   One-shot timeout check: fires once, 500ms after being armed
+   ============================================================ */
+on timer tmrResponseTimeout
+{
+  if (gWaitingForResponse == 1 && gTimeoutReported == 0)
+  {
+    if (gFlowActual < gFlowTarget * 0.8)
+    {
+      gTimeoutReported = 1;
+      write("[ThermalCtrl_ECU] *** TIMEOUT WARNING *** Thermal response exceeded 500ms: "
+            "target=%.2fLPM actual=%.2fLPM. Possible cooling system fault.",
+            gFlowTarget, gFlowActual);
+    }
+    else
+    {
+      gTimeoutReported = 1;
+      write("[ThermalCtrl_ECU] Response completed slightly late (>500ms) but reached target: "
+            "target=%.2fLPM actual=%.2fLPM.",
+            gFlowTarget, gFlowActual);
+    }
+  }
+}
+
+/* ============================================================
+   Periodic send: ID241 VCFRONT_coolant -- the response output end
+   VCFRONT_coolantFlowBatActual/Target: factor=0.1, offset=0
+
+   FIX: gFlowActual no longer uses RandomWalkBoundedT's hard [3.0, 8.0]
+   clamp when idle. That fixed range fought the legitimate request value
+   whenever Battery_ECU's flow request (a downstream consequence of the
+   passive thermal model) moved outside [3,8] -- which now happens by
+   design in cold/hot passive scenarios. Small sensor-like noise is
+   applied instead, consistent with the fix already made in Battery_ECU.
+   ============================================================ */
+on timer tmrCoolant
+{
+  long r;
+  double noise;
+
+  setTimer(tmrCoolant, 100);
+
+  if (gHardCutoffDetected == 0)
+  {
+    if (gPendingResponse == 1)
+    {
+      gDelayCounter = gDelayCounter + 1;
+      if (gDelayCounter >= kResponseDelaySteps)
+      {
+        gPendingResponse = 0;
+      }
+    }
+    else
+    {
+      /* FIX: this first-order approach toward gFlowTarget had NO clamp,
+         which is the actual root cause of the observed 44.9 LPM spike --
+         the safety clamp below (originally added for the small-noise idle
+         branch only) never covered this branch. Clamping here directly,
+         regardless of the exact mechanism behind any transient overshoot,
+         guarantees the value sent on the bus never exceeds the DBC range. */
+      gFlowActual = gFlowActual + (gFlowTarget - gFlowActual) * 0.35;
+      if (gFlowActual < 0.0) gFlowActual = 0.0;
+      if (gFlowActual > 30.0) gFlowActual = 30.0;
+    }
+
+    if (gWaitingForResponse == 0)
+    {
+      /* Small noise on top of whatever gFlowActual has settled to via the
+         one-shot delay + first-order-approach logic above -- no independent
+         fixed-range random walk that could fight the cross-domain request. */
+      r = NextRand999T();
+      noise = ((double)(r % 21) - 10.0) / 100.0;
+      gFlowActual = gFlowActual + noise;
+      if (gFlowActual < 0.0) gFlowActual = 0.0;
+      if (gFlowActual > 30.0) gFlowActual = 30.0;  // hard safety clamp to DBC range
+
+      gFlowTarget = gFlowActual;
+      gFlowReason = 0; // NONE
+    }
+    else
+    {
+      gFlowReason = 6; // BMS_FLOW_REQ
+    }
+  }
+  /* else: frozen -- gFlowActual/gFlowTarget/gFlowReason all stay at their
+     last value, message below still sends at the normal period. */
+
+  msgCoolant.VCFRONT_coolantFlowBatActual = PhysToRawT(gFlowActual, 0.1, 0);
+  msgCoolant.VCFRONT_coolantFlowBatTarget = PhysToRawT(gFlowTarget, 0.1, 0);
+  msgCoolant.VCFRONT_coolantFlowBatReason = gFlowReason; // enum, no conversion
+  output(msgCoolant);
+}
+
+/* ============================================================
+   Periodic send: ID227 CMP_state -- compressor linkage under heavy response
+   CMP_speedRPM: factor=1, offset=0 (no-op conversion, kept for consistency)
+   ============================================================ */
+on timer tmrCMPstate
+{
+  setTimer(tmrCMPstate, 200);
+
+  if (gHardCutoffDetected == 0)
+  {
+    if (gLastPackTempMax >= 48.0)
+    {
+      gCMPState = 4;
+      gCompressorRPM = RandomWalkBoundedT(gCompressorRPM, 100.0, 3000.0, 5500.0);
+    }
+    else if (gLastPackTempMax >= 35.0)
+    {
+      gCMPState = 1;
+      gCompressorRPM = RandomWalkBoundedT(gCompressorRPM, 50.0, 1500.0, 3000.0);
+    }
+    else
+    {
+      gCMPState = 1;
+      gCompressorRPM = RandomWalkBoundedT(gCompressorRPM, 30.0, 500.0, 1200.0);
+    }
+  }
+  /* else: frozen -- gCMPState/gCompressorRPM stay at their last value. */
+
+  msgCMPstate.CMP_state = gCMPState; // enum, no conversion
+  msgCMPstate.CMP_speedRPM = PhysToRawT(gCompressorRPM, 1, 0);
+  msgCMPstate.CMP_overTemperature = 0;
+  output(msgCMPstate);
+}

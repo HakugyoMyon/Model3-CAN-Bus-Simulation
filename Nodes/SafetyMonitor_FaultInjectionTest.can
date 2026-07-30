@@ -1,0 +1,187 @@
+/*============================================================================
+  SafetyMonitor_FaultInjectionTest.can
+  Model3 CAN simulation project -- Simulink Direction 2 validation. A new,
+  STANDALONE Test Module (mirrors UDS_DiagnosticsTest.can's role/pattern
+  for the earlier UDS work) that deliberately triggers each of
+  SafetyMonitor_ECU.can's three rules, one at a time, to confirm the
+  monitor actually fires under real fault conditions -- not just that it
+  stays silent during normal scenarios (already covered separately by
+  running TestScenarios.can with SafetyMonitor_ECU online and confirming
+  zero false positives, per the earlier project discussion).
+
+  DELIBERATELY SEPARATE from TestScenarios.can, same rationale as the
+  UDS work: TestScenarios.can drives the full ~2-hour Phase0-3 sequence
+  for the domain-linkage/LSTM data generation and stays untouched. This
+  is a short, focused fault-injection test.
+
+  THREE CHECKPOINTS, each triggers one rule and expects to see the
+  matching Write-window warning from SafetyMonitor_ECU.can:
+
+    (1) RULE 1: forges a raw ID227CMP_state frame directly onto the bus
+        (does NOT go through ThermalCtrl_ECU.can's own tmrCMPstate logic
+        at all -- this test module sends the frame itself, the same
+        "raw message with numeric ID" pattern already verified
+        throughout this project's UDS work) with a state/RPM combination
+        that is IMPOSSIBLE at the ambient (~25C) temperature this
+        checkpoint runs at, then waits past Rule 1's 300ms tolerance
+        window and confirms SafetyMonitor_ECU logged a RULE1 VIOLATION.
+
+    (2) RULE 4: sets Anomaly::SuppressBMSthermal=1, which Battery_ECU.can
+        (modified for this test, see that file's own new comment block)
+        checks before each ID312BMSthermal send and skips the output()
+        call entirely when set -- simulating that message going missing
+        from the bus without touching any of Battery_ECU.can's actual
+        signal computation logic. Waits past the 3000ms timeout and
+        confirms a RULE4 VIOLATION for ID312BMSthermal specifically.
+
+    (3) RULE 5: sets Anomaly::SuppressTorqueResponse=1, which
+        DriveInverter_ECU.can (modified for this test, see that file's
+        own new comment block) checks and, if set, skips its own
+        hard-cutoff torque-decay logic entirely -- simulating the drive
+        domain's response mechanism having failed. Then triggers a real
+        hard cutoff (same mechanism as TestScenarios.can's
+        Phase3_ActiveHotHardCutoff / UDS_DiagnosticsTest.can's checkpoint
+        trigger) and confirms SafetyMonitor_ECU's RULE5 VIOLATION fires
+        (torque never decays, so the 3.2s threshold is exceeded).
+
+  Each checkpoint RESETS the injected fault condition afterward (sets
+  the corresponding Anomaly:: variable back to 0 / removes the forged
+  frame's effect) before moving to the next, so the three checkpoints
+  don't interfere with each other.
+============================================================================*/
+
+variables
+{
+  message 0x227 msgForgedCMPstate;  // raw numeric ID, same pattern as
+                                       // this project's earlier UDS_
+                                       // MinimalTest.can work -- CMP_state
+                                       // (ID227CMP_state) IS defined in
+                                       // Model3_Thermal.dbc under this
+                                       // exact numeric ID, confirmed
+                                       // during the bus-load analysis
+                                       // work (0x227 in aperiodic_
+                                       // messages.csv)
+}
+
+void MainTest()
+{
+  int forgedFrameStep;
+
+  write("[SafetyMonitor_FaultInjectionTest] === 3-checkpoint fault injection start ===");
+
+  /* ---- checkpoint 1: RULE 1 (temperature/tier mismatch) ---- */
+  write("[SafetyMonitor_FaultInjectionTest] --- Checkpoint 1: forging an "
+        "impossible CMP_state/RPM combination at ambient (~25C) temperature ---");
+
+  /* FIX (this revision): the original single-send version of this
+     checkpoint sent the forged frame exactly ONCE, then waited 500ms.
+     Real-run diagnostic logging (SafetyMonitor_ECU.can's temporary
+     [DIAGNOSTIC] probe) proved this doesn't work: ThermalCtrl_ECU's own
+     tmrCMPstate keeps sending REAL, correct ID227CMP_state frames every
+     200ms regardless of what this test module does -- the very next
+     real frame after the forged one arrives well within the 300ms
+     tolerance window and resets SafetyMonitor_ECU's
+     gTierMismatchActive back to 0, "healing" the mismatch before it
+     ever has a chance to persist long enough to trigger a warning. This
+     was NOT a bug in SafetyMonitor_ECU.can's tolerance-window logic --
+     that logic worked exactly as designed; the test's fault-injection
+     method itself just wasn't persistent enough to actually create a
+     sustained mismatch. Fixed by RESENDING the forged frame repeatedly,
+     faster than ThermalCtrl_ECU's own 200ms period, for the duration of
+     the tolerance window -- so SafetyMonitor_ECU never sees a
+     "healing" real frame in between. (forgedFrameStep declared at the
+     top of MainTest(), per this project's local-variable-at-function-
+     start convention -- not re-declared here.) */
+
+  for (forgedFrameStep = 0; forgedFrameStep < 10; forgedFrameStep = forgedFrameStep + 1)
+  {
+    msgForgedCMPstate.byte(0) = 0x88; // CMP_speedRPM low byte -> raw=5000 RPM
+    msgForgedCMPstate.byte(1) = 0x13; // CMP_speedRPM high byte (5000 = 0x1388)
+    msgForgedCMPstate.byte(2) = 0;
+    msgForgedCMPstate.byte(3) = 0;
+    msgForgedCMPstate.byte(4) = 0;
+    msgForgedCMPstate.byte(5) = 0;
+    msgForgedCMPstate.byte(6) = 0;
+    msgForgedCMPstate.byte(7) = 0x04; // CMP_state=4 (CMP_STATE_SOFT_START) in
+                                         // the low nibble of byte7 -- only
+                                         // valid at temp>=48C, impossible at
+                                         // this checkpoint's ~25C ambient
+    output(msgForgedCMPstate);
+    testWaitForTimeout(50);  // 50ms << ThermalCtrl_ECU's own 200ms period,
+                               // so this loop's frames dominate what
+                               // SafetyMonitor_ECU sees; 10 iterations x
+                               // 50ms = 500ms total, comfortably past the
+                               // 300ms tolerance window
+  }
+
+  write("[SafetyMonitor_FaultInjectionTest] Forged frames sent repeatedly for 500ms "
+        "(past Rule 1's 300ms tolerance window) -- expect a "
+        "[SafetyMonitor_ECU][RULE1 VIOLATION] line in the Write window above.");
+
+  /* Send one more, CORRECT frame so SafetyMonitor_ECU's Rule 1 state
+     clears before checkpoint 2 -- not strictly necessary since
+     checkpoints 2/3 test different rules, but avoids a stale mismatch
+     episode lingering in the log for the rest of this test. Same
+     verified byte layout as above (CMP_speedRPM=byte0+byte1,
+     CMP_state=low nibble of byte7). RPM=1000 (0x03E8), safely within
+     the low-speed tier's [500,1200] range. */
+  msgForgedCMPstate.byte(0) = 0xE8;
+  msgForgedCMPstate.byte(1) = 0x03;
+  msgForgedCMPstate.byte(7) = 0x01; // CMP_state=1 (CMP_STATE_NORMAL)
+  output(msgForgedCMPstate);
+  testWaitForTimeout(200);
+
+  /* ---- checkpoint 2: RULE 4 (communication timeout) ---- */
+  write("[SafetyMonitor_FaultInjectionTest] --- Checkpoint 2: suppressing "
+        "ID312BMSthermal transmission (simulated communication loss) ---");
+
+  @sysvar::Anomaly::SuppressBMSthermal = 1;
+
+  write("[SafetyMonitor_FaultInjectionTest] Suppression active. Waiting 3500ms "
+        "(past Rule 4's 3000ms timeout for this message's 1000ms period) -- "
+        "expect a [SafetyMonitor_ECU][RULE4 VIOLATION] line for ID312BMSthermal.");
+  testWaitForTimeout(3500);
+
+  @sysvar::Anomaly::SuppressBMSthermal = 0;
+  write("[SafetyMonitor_FaultInjectionTest] Suppression cleared -- "
+        "ID312BMSthermal transmission resumes.");
+  testWaitForTimeout(1200); // let at least one real ID312BMSthermal cycle
+                              // through so SafetyMonitor_ECU's timeout
+                              // timer re-arms before checkpoint 3
+
+  /* ---- checkpoint 3: RULE 5 (hard-cutoff torque response failure) ---- */
+  write("[SafetyMonitor_FaultInjectionTest] --- Checkpoint 3: suppressing "
+        "DriveInverter_ECU's torque-decay response, then triggering a real "
+        "hard cutoff ---");
+
+  @sysvar::Anomaly::SuppressTorqueResponse = 1;
+
+  write("[SafetyMonitor_FaultInjectionTest] Triggering active-fault hard cutoff "
+        "(target 70C, rate 1.5C/s, ~27s to cross 65C threshold)...");
+  @sysvar::Anomaly::CellTempRiseRate = 1.5;
+  @sysvar::Anomaly::CellTempTargetMax = 70.0;
+  @sysvar::Anomaly::TriggerCellTempRise = 1;
+
+  testWaitForTimeout(35000); // ~27s to cross 65C + margin, hard cutoff
+                              // should latch well within this window
+
+  write("[SafetyMonitor_FaultInjectionTest] Hard cutoff should now be active. "
+        "Waiting 3500ms more (past Rule 5's ~3200ms threshold) -- expect a "
+        "[SafetyMonitor_ECU][RULE5 VIOLATION] line (torque never decayed, "
+        "since DriveInverter_ECU's response was suppressed above).");
+  testWaitForTimeout(3500);
+
+  @sysvar::Anomaly::SuppressTorqueResponse = 0;
+  @sysvar::Anomaly::TriggerCellTempRise = 0;
+
+  write("[SafetyMonitor_FaultInjectionTest] === All 3 checkpoints complete -- "
+        "review the [SafetyMonitor_ECU][RULEx VIOLATION] lines above against "
+        "each checkpoint's expectation. ===");
+
+  stop();
+}
+
+testcase SafetyMonitorFaultInjection()
+{
+  MainTest();
+}

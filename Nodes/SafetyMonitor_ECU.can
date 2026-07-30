@@ -1,0 +1,452 @@
+/*============================================================================
+  SafetyMonitor_ECU.can
+  Model3 CAN simulation project -- Simulink Direction 2 (functional safety,
+  ISO 26262-inspired plausibility monitoring). Real-time CAPL implementation,
+  run in the same CANoe environment as Battery_ECU.can/ThermalCtrl_ECU.can/
+  DriveInverter_ECU.can/TestScenarios.can.
+
+  ROLE: this node is PASSIVE ONLY -- it listens to the existing core
+  broadcast messages already driving this project's causal chain (battery
+  anomaly -> thermal response -> drive torque limitation), and independently
+  cross-checks plausibility/consistency, WITHOUT participating in any of
+  the three ECUs' own decision logic. This mirrors a real vehicle's
+  independent safety-monitoring ECU: it observes, it does not act.
+
+  THREE RULES IMPLEMENTED (per project decision, chosen to cover two
+  distinct fault-mode categories, not just three variations of the same
+  check):
+
+    RULE 1 (plausibility / state consistency): BMSmaxPackTemperature vs
+      CMP_state/CMP_speedRPM tier consistency. Reuses the SAME sequence-
+      aware, tolerance-windowed logic already validated offline in
+      check_thermal_data_integrity.py (Python) -- ported to CAPL here for
+      real-time monitoring. Tolerance window matches that script's
+      TIER_TRANSITION_LAG_TOLERANCE_SAMPLES=3 samples, adapted to this
+      real-time context's own message periods (see RULE 1 section below
+      for the CAPL-specific reasoning).
+
+    RULE 4 (communication health): message timeout detection. A
+      completely different fault-mode CATEGORY from Rules 1/5 (missing
+      data entirely, not implausible data) -- if a core message hasn't
+      been received within 3x its own defined period (a commonly-used
+      industry rule-of-thumb multiplier, chosen per project discussion to
+      tolerate the occasional dropped frame without either being too
+      trigger-happy or too slow to notice a real communication loss).
+
+    RULE 5 (cross-domain timing consistency): after a hard cutoff is
+      detected (BMS_contactorState reaching OPEN), DIR_torqueCommand
+      should decay to (near) zero within a bounded time. Threshold =
+      kHardCutoffTau * 8 (~3.2s) -- NOT the raw 2.1s single observation
+      from this project's own hard_cutoff_events.csv (a single real-run
+      measurement, not a rule threshold), and NOT an arbitrarily
+      hand-picked round number like "3 seconds" -- 8 time constants is a
+      standard first-order-system engineering convention for "decayed to
+      negligible" (to <0.03% of initial value), derived from the SAME
+      kHardCutoffTau=0.4s this project's own DriveInverter_ECU.can already
+      defines, giving genuine margin over the single 2.1s observation
+      without being an unexplainable magic number.
+
+  WHAT THIS NODE DOES ON DETECTING A VIOLATION: writes a clearly-labeled
+  warning to the Write window (this project's established pattern for
+  diagnostic/debug output elsewhere) -- does NOT attempt to broadcast a
+  new CAN message representing the fault (a real safety-monitor ECU might
+  do this, e.g. to trigger a limp-home mode elsewhere on the bus, but that
+  would mean this node participating in vehicle behavior rather than
+  purely observing it, out of scope for this minimal implementation --
+  flagged here as a known, deliberate scope limit, not an oversight).
+
+  NOTE -- UNVERIFIED SYNTAX: "(dword)" explicit type-cast expressions
+  (used 5 times below, all to convert a double time-in-milliseconds
+  calculation into a dword for comparison against other dword timestamps)
+  have not been used anywhere else in this project before this file --
+  every prior numeric conversion in this project's CAPL code has been
+  implicit (e.g. PhysToRaw()'s return value, declared double, assigned
+  directly into an integer-typed DBC signal field without an explicit
+  cast) or via the already-verified pattern (long)b0 seen in
+  ThermalCtrl_ECU.can's DecodeBMSflowRequest312(). If any "(dword)" cast
+  below fails to compile, the most likely fix is replacing it with
+  "(long)" instead (long IS already verified to work as an explicit cast
+  target in this project, per that same DecodeBMSflowRequest312()
+  precedent) -- the values being cast here are all non-negative elapsed-
+  time milliseconds well within a 32-bit signed range, so long would work
+  identically for every value this file ever computes.
+============================================================================*/
+
+variables
+{
+  /* ---------------- Rule 1: temperature/compressor tier consistency ----------------
+     Mirrors check_thermal_data_integrity.py's rows_are_consistent()
+     logic (Python, offline) -- see that script for the original
+     validation against this project's real data (correctly caught the
+     confirmed ~80-minute corruption episode, correctly tolerated normal
+     ~200ms tier-transition lag without false-flagging it).
+     Tier boundaries/RPM ranges copied verbatim from Battery_ECU.can's/
+     ThermalCtrl_ECU.can's own tmrCMPstate logic -- NOT re-derived or
+     approximated, since this rule's whole point is checking THAT logic's
+     real-time output against itself. */
+  const double kTempTierHigh = 48.0;
+  const double kTempTierMid = 35.0;
+  const double kRpmLowMin = 500.0;
+  const double kRpmLowMax = 1200.0;
+  const double kRpmMidMin = 1500.0;
+  const double kRpmMidMax = 3000.0;
+  const double kRpmHighMin = 3000.0;
+  const double kRpmHighMax = 5500.0;
+
+  /* Tolerance window: check_thermal_data_integrity.py used 3 SAMPLES at
+     100ms resampled resolution (=0.3s) as its tolerance, chosen as "a
+     bit more than one full 200ms tmrCMPstate decision cycle". This
+     real-time CAPL version receives ID227CMP_state directly at its
+     native 200ms period (not resampled), so the equivalent tolerance is
+     expressed directly in milliseconds instead of a sample count --
+     using the SAME underlying justification (a bit more than one
+     200ms decision cycle) rather than reusing "3" as a raw number that
+     would mean something different at a different sampling rate. */
+  const dword kTierMismatchToleranceMs = 300;  // ~1.5x the 200ms tmrCMPstate cycle
+
+  double gLastKnownTemp = 25.0;  // most recent BMSmaxPackTemperature this
+                                    // node has observed, from ID312BMSthermal
+  int gTierMismatchActive = 0;   // 0/1 -- currently within a mismatch episode
+  dword gTierMismatchStartTime = 0;  // timeNow() value when the CURRENT
+                                        // mismatch episode began (see
+                                        // NOTE on timeNow() units below)
+  int gTierMismatchAlreadyWarned = 0;  // avoid re-printing the same
+                                          // warning every single 200ms
+                                          // cycle for one long episode --
+                                          // print once when the tolerance
+                                          // is first exceeded, not
+                                          // repeatedly while it persists
+
+  /* ---------------- Rule 4: message timeout detection ----------------
+     Timeout multiplier = 3x each message's own defined period, per
+     project decision (see file header). Timers are re-armed every time
+     the corresponding message IS received (see each "on message"
+     handler below) -- if a timer ever actually FIRES, that means the
+     expected message did NOT arrive within 3x its period, which is
+     exactly the condition being detected. */
+  msTimer tmrTimeoutBMSthermal;    // ID312BMSthermal, 1000ms period -> 3000ms timeout
+  msTimer tmrTimeoutBMSstatus;     // ID212BMS_status, 100ms period -> 300ms timeout
+  msTimer tmrTimeoutPowerAvailable; // ID252BMS_powerAvailable, 100ms period -> 300ms timeout
+  msTimer tmrTimeoutCMPstate;      // ID227CMP_state, 200ms period -> 600ms timeout
+  msTimer tmrTimeoutTorque;        // ID108DIR_torque, 10ms period -> 30ms timeout
+
+  /* ---------------- Rule 5: hard-cutoff torque response timing ----------------
+     kHardCutoffTau copied verbatim from DriveInverter_ECU.can (the
+     source of truth for this constant) -- NOT re-declared with a
+     possibly-different value, to avoid this monitor silently drifting
+     out of sync with the real system it's checking. */
+  const double kHardCutoffTau = 0.4;  // seconds, matches DriveInverter_ECU.can
+
+  /* NOTE -- timeNow() UNITS: this project's own investigation (see
+     ThermalCtrl_ECU.can's debugging history) empirically confirmed
+     timeNow() returns units of 10 microseconds in this specific CANoe
+     environment (NOT the more commonly-assumed 0.1ms or 1ms seen in
+     some other CAPL/CANoe environments/documentation) -- i.e. divide by
+     100000.0 to get seconds. Reusing that same confirmed conversion
+     here rather than re-assuming a different unit. */
+  const double kTimeNowUnitsPerSecond = 100000.0;
+
+  int gHardCutoffDetectedByMonitor = 0;  // this node's OWN independent
+                                            // observation of the hard
+                                            // cutoff, via BMS_contactorState
+                                            // -- deliberately a SEPARATE
+                                            // variable from
+                                            // ThermalCtrl_ECU.can's/
+                                            // DriveInverter_ECU.can's own
+                                            // gHardCutoffDetected (this
+                                            // node must not read another
+                                            // node's internal variables --
+                                            // it can only observe the bus,
+                                            // same as any other independent
+                                            // monitor would have to)
+  dword gHardCutoffDetectedTime = 0;     // timeNow() value when THIS node
+                                            // observed the cutoff
+  int gRule5AlreadyWarned = 0;           // avoid repeated warnings for one
+                                            // ongoing episode, same pattern
+                                            // as gTierMismatchAlreadyWarned
+  double gLastTorqueCommand = 0.0;       // most recent DIR_torqueCommand
+                                            // this node has observed
+}
+
+on start
+{
+  write("[SafetyMonitor_ECU] started. Independent plausibility/timeout/timing "
+        "monitor -- passive only, does not participate in any ECU's decisions.");
+
+  setTimer(tmrTimeoutBMSthermal, 3000);
+  setTimer(tmrTimeoutBMSstatus, 300);
+  setTimer(tmrTimeoutPowerAvailable, 300);
+  setTimer(tmrTimeoutCMPstate, 600);
+  setTimer(tmrTimeoutTorque, 30);
+}
+
+/* ============================================================
+   RULE 1: temperature/compressor tier consistency
+   ============================================================ */
+
+int ExpectedTier(double temp)
+{
+  /* Returns 4 (CMP_STATE_SOFT_START) or 1 (CMP_STATE_NORMAL), matching
+     tmrCMPstate's own two-branch CMP_state assignment exactly -- see
+     const declarations above for where these thresholds come from. */
+  if (temp >= kTempTierHigh)
+  {
+    return 4;
+  }
+  return 1;
+}
+
+/* ============================================================
+   WORKAROUND (added after real-run testing surfaced the same known
+   issue on THIS node): CAPL's automatic DBC signal decode
+   (this.BMSmaxPackTemperature, this.CMP_speedRPM) was confirmed
+   unreliable here too -- a real run of SafetyMonitor_FaultInjectionTest
+   produced a Rule 1 warning showing temp=199.00C and a wildly
+   overflowed CMP_speedRPM value, the same failure signature previously
+   root-caused (see ThermalCtrl_ECU.can's file header for the full
+   investigation) on this.BMSflowRequest312/this.BMSmaxPackTemperature
+   in ThermalCtrl_ECU.can. That investigation's workaround (manual
+   bit-extraction from this.byte(n), captured into named byte locals
+   first rather than passed inline) is reused here verbatim -- same
+   formulas, verified against the same DBC bit positions
+   (BMSmaxPackTemperature: 53|9@1+ in Model3_Battery.dbc;
+   CMP_speedRPM: 0|16@1+ in Model3_Thermal.dbc, confirmed during this
+   file's own fault-injection test design). This is now the THIRD node
+   in this project needing this workaround (Battery_ECU.can's send-side
+   probe first surfaced it, ThermalCtrl_ECU.can's receive-side workaround
+   fixed it there, now SafetyMonitor_ECU.can needs its own copy) --
+   suggests this.SignalName's unreliability in this CANoe environment is
+   not specific to one message or one node, but a broader characteristic
+   of automatic DBC decode here. Not re-investigated further (per the
+   project's earlier decision to stop pursuing the root cause), just
+   consistently worked around wherever it's been observed to matter. */
+double DecodeBMSmaxPackTemperatureLocal(byte b6, byte b7)
+{
+  long local16;
+  long rawValue;
+  const int kLocalStartBit = 5;  // bit 53 relative to byte6's own bit 0
+                                   // (byte6 covers bits 48-55, so 53-48=5)
+                                   // -- identical derivation to
+                                   // ThermalCtrl_ECU.can's own version
+
+  local16 = ((long)b6) | (((long)b7) << 8);
+  rawValue = (local16 >> kLocalStartBit) & 0x1FF;  // 9-bit mask
+  return ((double)rawValue) * 0.25 - 25.0;
+}
+
+double DecodeCMPspeedRPMLocal(byte b0, byte b1)
+{
+  long rawValue;
+
+  /* CMP_speedRPM : 0|16@1+ (1,0) -- bits 0-15 span byte0 (low byte) and
+     byte1 (high byte) entirely, factor=1/offset=0 so raw value IS the
+     physical RPM directly, no scaling needed. Verified against a real
+     captured sample (byte0=0x88, byte1=0x13 -> 5000) before use, same
+     verify-before-trust discipline as every other manual decode in
+     this project. */
+  rawValue = ((long)b0) | (((long)b1) << 8);
+  return (double)rawValue;
+}
+
+int RpmMatchesTier(double temp, double rpm)
+{
+  int inMid;
+  int inLow;
+
+  if (temp >= kTempTierHigh)
+  {
+    return (rpm >= kRpmHighMin && rpm <= kRpmHighMax) ? 1 : 0;
+  }
+  else if (temp >= kTempTierMid)
+  {
+    inMid = (rpm >= kRpmMidMin && rpm <= kRpmMidMax) ? 1 : 0;
+    inLow = (rpm >= kRpmLowMin && rpm <= kRpmLowMax) ? 1 : 0;
+    return (inMid || inLow) ? 1 : 0;
+  }
+  else
+  {
+    return (rpm >= kRpmLowMin && rpm <= kRpmLowMax) ? 1 : 0;
+  }
+}
+
+on message ID312BMSthermal
+{
+  byte rawByte6, rawByte7;
+
+  rawByte6 = this.byte(6);
+  rawByte7 = this.byte(7);
+  gLastKnownTemp = DecodeBMSmaxPackTemperatureLocal(rawByte6, rawByte7);
+  setTimer(tmrTimeoutBMSthermal, 3000);  // Rule 4: re-arm on receipt
+}
+
+on message ID227CMP_state
+{
+  int expectedState;
+  int stateOk;
+  int rpmOk;
+  dword nowMs;
+  byte rawByte0, rawByte1, rawByte7;
+  int decodedState;
+  double decodedRpm;
+
+  setTimer(tmrTimeoutCMPstate, 600);  // Rule 4: re-arm on receipt
+
+  /* NOTE: this.CMP_state (4-bit enum, no scaling) has not been directly
+     implicated in the this.byte(n)-reliability issue observed so far in
+     this project (every confirmed case involved a scaled/converted
+     signal via PhysToRaw-style factor/offset math) -- but decoded
+     manually here too, for consistency with CMP_speedRPM right below it
+     and to avoid this handler depending on any automatic-decode call at
+     all, rather than trusting an untested assumption that only scaled
+     signals are affected. */
+  rawByte0 = this.byte(0);
+  rawByte1 = this.byte(1);
+  rawByte7 = this.byte(7);
+  decodedState = rawByte7 & 0x0F;  // CMP_state: bits 56-59 = low nibble of byte7
+  decodedRpm = DecodeCMPspeedRPMLocal(rawByte0, rawByte1);
+
+  expectedState = ExpectedTier(gLastKnownTemp);
+  stateOk = (decodedState == expectedState) ? 1 : 0;
+  rpmOk = RpmMatchesTier(gLastKnownTemp, decodedRpm);
+
+  nowMs = (dword)(timeNow() / (kTimeNowUnitsPerSecond / 1000.0));
+
+  if (stateOk == 1 && rpmOk == 1)
+  {
+    /* consistent -- clear any in-progress mismatch episode */
+    gTierMismatchActive = 0;
+    gTierMismatchAlreadyWarned = 0;
+  }
+  else
+  {
+    if (gTierMismatchActive == 0)
+    {
+      /* first cycle of a NEW mismatch episode -- start the clock, do
+         not warn yet (may still be normal ~200ms transition lag) */
+      gTierMismatchActive = 1;
+      gTierMismatchStartTime = nowMs;
+    }
+    else
+    {
+      /* mismatch persisting -- check if it has now exceeded the
+         tolerance window. NOTE: nowMs - gTierMismatchStartTime is safe
+         from dword (unsigned) underflow here -- gTierMismatchStartTime
+         was recorded at an earlier point in this same monotonically-
+         increasing timeNow() timeline, so nowMs >= gTierMismatchStartTime
+         always holds by construction. */
+      if (!gTierMismatchAlreadyWarned
+          && (nowMs - gTierMismatchStartTime) > kTierMismatchToleranceMs)
+      {
+        write("[SafetyMonitor_ECU][RULE1 VIOLATION] Temperature/compressor "
+              "tier mismatch persisted beyond %dms tolerance: "
+              "temp=%.2fC (expects tier %d), CMP_state=%d, CMP_speedRPM=%.1f",
+              kTierMismatchToleranceMs, gLastKnownTemp, expectedState,
+              decodedState, decodedRpm);
+        gTierMismatchAlreadyWarned = 1;
+      }
+    }
+  }
+}
+
+/* ============================================================
+   RULE 4: message timeout detection (remaining messages -- re-arm
+   handlers for the messages not already covered by Rule 1's own
+   on-message blocks above)
+   ============================================================ */
+
+on message ID212BMS_status
+{
+  setTimer(tmrTimeoutBMSstatus, 300);
+
+  /* Rule 5 setup: this node's OWN independent observation of the hard
+     cutoff via BMS_contactorState==1 (OPEN), deliberately separate from
+     any other node's internal gHardCutoffDetected (see variable
+     declaration comment above). */
+  if (gHardCutoffDetectedByMonitor == 0 && this.BMS_contactorState == 1)
+  {
+    gHardCutoffDetectedByMonitor = 1;
+    gHardCutoffDetectedTime = (dword)(timeNow() / (kTimeNowUnitsPerSecond / 1000.0));
+    write("[SafetyMonitor_ECU] Hard cutoff observed independently (BMS_contactorState=OPEN) "
+          "at t=%dms (monitor-local clock) -- arming Rule 5 torque-response check.",
+          gHardCutoffDetectedTime);
+  }
+}
+
+on message ID252BMS_powerAvailable
+{
+  setTimer(tmrTimeoutPowerAvailable, 300);
+}
+
+on message ID108DIR_torque
+{
+  dword nowMs;
+
+  setTimer(tmrTimeoutTorque, 30);
+
+  gLastTorqueCommand = this.DIR_torqueCommand;
+
+  /* ---------------- RULE 5 check ---------------- */
+  if (gHardCutoffDetectedByMonitor == 1 && gRule5AlreadyWarned == 0)
+  {
+    nowMs = (dword)(timeNow() / (kTimeNowUnitsPerSecond / 1000.0));
+
+    if ((nowMs - gHardCutoffDetectedTime) > (dword)(kHardCutoffTau * 8 * 1000))
+    {
+      if (gLastTorqueCommand > 1.0)  // "near zero" tolerance -- 1 Nm, well
+                                       // under any physically meaningful
+                                       // torque command in this project's
+                                       // 50-298Nm normal operating range
+      {
+        write("[SafetyMonitor_ECU][RULE5 VIOLATION] DIR_torqueCommand=%.2fNm "
+              "still non-zero %dms after hard cutoff was observed "
+              "(threshold=%dms = kHardCutoffTau*8) -- drive domain response "
+              "may have failed.",
+              gLastTorqueCommand, nowMs - gHardCutoffDetectedTime,
+              (dword)(kHardCutoffTau * 8 * 1000));
+        gRule5AlreadyWarned = 1;
+      }
+    }
+  }
+}
+
+/* ============================================================
+   RULE 4: timeout handlers -- these ONLY fire if the corresponding
+   on-message handler above did NOT re-arm the timer in time, i.e. the
+   message genuinely failed to arrive within 3x its period.
+   ============================================================ */
+
+on timer tmrTimeoutBMSthermal
+{
+  write("[SafetyMonitor_ECU][RULE4 VIOLATION] ID312BMSthermal not received "
+        "within 3000ms (3x its 1000ms period) -- possible communication loss.");
+  setTimer(tmrTimeoutBMSthermal, 3000);  // re-arm so repeated loss keeps warning
+                                            // periodically, not just once ever
+}
+
+on timer tmrTimeoutBMSstatus
+{
+  write("[SafetyMonitor_ECU][RULE4 VIOLATION] ID212BMS_status not received "
+        "within 300ms (3x its 100ms period) -- possible communication loss.");
+  setTimer(tmrTimeoutBMSstatus, 300);
+}
+
+on timer tmrTimeoutPowerAvailable
+{
+  write("[SafetyMonitor_ECU][RULE4 VIOLATION] ID252BMS_powerAvailable not received "
+        "within 300ms (3x its 100ms period) -- possible communication loss.");
+  setTimer(tmrTimeoutPowerAvailable, 300);
+}
+
+on timer tmrTimeoutCMPstate
+{
+  write("[SafetyMonitor_ECU][RULE4 VIOLATION] ID227CMP_state not received "
+        "within 600ms (3x its 200ms period) -- possible communication loss.");
+  setTimer(tmrTimeoutCMPstate, 600);
+}
+
+on timer tmrTimeoutTorque
+{
+  write("[SafetyMonitor_ECU][RULE4 VIOLATION] ID108DIR_torque not received "
+        "within 30ms (3x its 10ms period) -- possible communication loss.");
+  setTimer(tmrTimeoutTorque, 30);
+}

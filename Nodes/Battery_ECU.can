@@ -1,0 +1,1780 @@
+/*@!Encoding:936*/
+/*============================================================================
+  Battery_ECU.can
+  Model3 CAN simulation project - Battery domain simulation node
+
+  FIX (this version): in this CANoe environment, assigning a message-object
+  signal with "msg.SignalName = value" writes the raw bit pattern directly
+  and does NOT apply the DBC factor/offset conversion (confirmed by
+  extensive testing -- neither declaring the message by DBC name, nor the
+  "$MessageName::SignalName" bus-signal syntax changed this behavior).
+  All physical-value assignments below therefore go through PhysToRaw(),
+  which manually applies (physical - offset) / factor before assignment.
+
+  Responsibilities:
+  1. Normal condition: periodically send battery-domain anchor messages,
+     key values do a bounded random walk within DBC physical range
+  2. Anomaly injection: triggered by System Variables, simulate "cell
+     temperature abnormal rise" scenario, update BMSmaxPackTemperature,
+     drive changes on message ID312BMSthermal
+  3. Power derate linkage: once temperature crosses threshold, reduce
+     BMS_maxDischargePower, which provides the trigger basis for the
+     drive domain torque limitation
+
+  Required System Variables (must be created in CANoe Environment first):
+    Anomaly::TriggerCellTempRise   (Integer, 0/1)  active-fault trigger switch
+    Anomaly::CellTempRiseRate      (Float)  active-fault temperature rise rate, C/s
+    Anomaly::CellTempTargetMax     (Float)  active-fault target max temperature, C
+    Anomaly::AmbientTemperature    (Float)  passive ambient temperature baseline, C
+                                              (range -20~70; default 25.0; set e.g.
+                                              -10.0 for a cold scenario or 65+ for a
+                                              hot-passive scenario reaching hard cutoff)
+
+  Responsibilities (updated, Phase 2/3):
+  1. Normal condition: periodically send battery-domain anchor messages,
+     key values do a bounded random walk within DBC physical range
+  2. Anomaly injection: triggered by System Variables OR passive ambient
+     drift, simulate cell temperature abnormal rise/fall, drive changes
+     on message ID312BMSthermal
+  3. Power derate (soft limit): once temperature crosses 48C/60C
+     thresholds (either source), reduce BMS_maxDischargePower smoothly,
+     which provides the trigger basis for drive domain torque limitation
+  4. Hard cutoff (Phase 2/3 addition): once temperature crosses 65C
+     (either source), latch into a one-way FAULT state -- BMS_state,
+     BMS_contactorState, BMS_hvState transition accordingly, and ALL
+     battery signals freeze at their last value (Freeze Frame design,
+     not zeroed) for the remainder of the simulation run
+
+  Message list (all periodic, sender node BMS_ECU):
+    0x332 ID332BattBrickMinMax    (mux, this node always sends mux=0 branch, 200ms)
+    0x312 ID312BMSthermal         (1000ms, per DBC)
+    0x252 ID252BMS_powerAvailable (100ms,  per DBC)
+    0x212 ID212BMS_status         (100ms,  per DBC)
+    0x1D6 ID1D6DI_limits          (200ms,  custom period for this simulation)
+============================================================================*/
+
+variables
+{
+  /* DEBUG PROBE kill switch (paired with ThermalCtrl_ECU.can's
+     kEnableID312DebugProbes -- same name, same purpose, same default,
+     kept in sync so both sides of the ID312BMSthermal investigation can
+     be toggled together). Set to 0 (default) to suppress the
+     "about to send on ID312BMSthermal" probe below; set to 1 only when
+     actively re-investigating that anomaly (see ThermalCtrl_ECU.can's
+     file header for the full writeup) -- left firing every 1000ms would
+     flood the Write window across a full ~2-hour TestScenarios.can run
+     otherwise. */
+  const int kEnableID312DebugProbes = 0;
+
+  /* ---------------- message objects ---------------- */
+  message ID332BattBrickMinMax    msgBrickMinMax;
+  message ID312BMSthermal         msgBMSthermal;
+  message ID252BMS_powerAvailable msgPowerAvailable;
+  message ID212BMS_status         msgBMSstatus;
+  message ID1D6DI_limits          msgDIlimits;
+
+  /* CanTp connection handle for UDS diagnostics (0x7E0/0x7E8), used by
+     CanTp_ReceptionInd/SendDiagResponseViaCanTp further down in this
+     file -- see the migration note above on message.*/
+  long gCanTpHandle;
+
+  /* ---------------- timers ---------------- */
+  msTimer tmrBrickMinMax;
+  msTimer tmrBMSthermal;
+  msTimer tmrPowerAvailable;
+  /* tmrBMSstatus removed: BMS_status is now sent from within
+     tmrTemperatureDerivedLogic, see rationale there. */
+  msTimer tmrDIlimits;
+  msTimer tmrAnomalyStep;      // 100ms step timer for anomaly ramp
+
+  /* ---------------- simple LCG pseudo-random generator state ---------------- */
+  dword gRandSeed = 12345;
+
+  /* ---------------- normal-condition random-walk state ---------------- */
+  double gBrickTempMax = 25.0;         // current max cell temperature (physical value, C)
+  double gPackTempMax  = 25.0;         // pack max temperature (physical value, C)
+  double gPackTempMin  = 23.0;         // pack min temperature (physical value, C)
+  double gDissipation  = 2.0;          // battery dissipation power demand (physical value, kW)
+  double gFlowRequest  = 5.0;          // battery requested coolant flow (physical value, LPM)
+  double gMaxDischargePower = 250.0;   // max discharge power (physical value, kW)
+  double gMaxRegenPower     = 60.0;    // max regen power (physical value, kW)
+
+  /* ---------------- anomaly state machine ---------------- */
+  int gAnomalyState = 0;
+  const double kTempPowerDerateStart = 48.0;
+  const double kTempPowerDerateFull  = 60.0;
+
+  /* Cold-side soft-limit thresholds (symmetric design, Phase 5 addition).
+     Fixed absolute temperatures, independent of the hot-side thresholds
+     -- this was a real gap discovered during Phase 5 design review: the
+     original UpdatePowerDerate() only ever checked gPackTempMax against
+     the HOT thresholds (>=48/>=60), so a passive-cold scenario could
+     never trigger any power derate at all, no matter how low
+     Anomaly::AmbientTemperature was set, since gPackTempMax falling
+     below 25C never satisfied ">= 48.0". This is now an explicit,
+     independent branch in UpdatePowerDerate() below. */
+  const double kTempPowerDerateStartCold = 0.0;   // C, cold-side derate start
+  const double kTempPowerDerateFullCold  = -10.0; // C, cold-side full derate
+  const double kMinDischargePowerUnderFault = 40.0;
+
+  /* ---------------- passive thermal model (Phase 1 addition) ----------------
+     Represents EXTERNAL/ambient-driven temperature drift (e.g. the vehicle
+     sitting in a hot garage or cold environment), as opposed to the
+     ANOMALY STATE MACHINE above which represents an INTERNAL active fault
+     (e.g. an internal short circuit generating heat at a fixed rate).
+     These two mechanisms are intentionally kept separate and mutually
+     exclusive (see tmrPassiveThermal below): the passive model only runs
+     while gAnomalyState==0, so an internal active fault always takes
+     precedence and is never fought over by the ambient drift. */
+  double gAmbientTemp = 25.0;         // local cache of Anomaly::AmbientTemperature (C)
+  const double kThermalTau = 90.0;    // thermal time constant, seconds
+  msTimer tmrPassiveThermal;
+
+  /* ---------------- power derate (Phase 1 rework; Phase 2/3 timing fix) ----
+     UpdatePowerDerate() runs from tmrTemperatureDerivedLogic (a single
+     unified timer, see below), driven purely by gPackTempMax regardless
+     of WHY the pack is hot/cold -- matching the real-world behavior that
+     a BMS's thermal protection logic does not care whether the heat came
+     from an internal fault or the ambient environment. gMaxDischargePower
+     tracks a temperature-derived target via smooth first-order approach
+     (same style as the passive thermal model) instead of jumping
+     instantly or doing a large independent random walk; the random
+     component is a small perturbation only.
+
+     Originally this was called independently from both tmrAnomalyStep and
+     tmrPassiveThermal on their own separate 100ms timers; that had a real
+     (if small) timing race against hard-cutoff detection, since CAPL does
+     not guarantee relative firing order between independent timers -- see
+     tmrTemperatureDerivedLogic for the fix. */
+  const double kPowerTau = 15.0;      // power response time constant, seconds
+                                        // (faster than kThermalTau: electrical
+                                        // response is inherently quicker than
+                                        // thermal inertia)
+  int gWasDerated = 0;                 // 0/1, tracks whether we were in the
+                                        // derate zone last cycle, so boundary-
+                                        // crossing log lines fire once, not
+                                        // every 100ms
+
+  /* ---------------- hard cutoff (Phase 2/3 addition) ----------------
+     Represents the BMS's hard-fault protection path (contactor open),
+     as distinct from the soft-limit power derate above. Per real-world
+     battery protection logic (see project design notes), a hard cutoff
+     is only appropriate for OVERTEMPERATURE, not undertemperature --
+     a cold pack is handled purely by power derate (already implemented),
+     since opening the contactor does nothing to help a cold-temperature
+     problem and would strand the vehicle unnecessarily. Both the active-
+     fault path and the passive ambient-drift path can trigger this, since
+     the BMS's real protection logic does not care whether the heat came
+     from an internal fault or an external environment -- consistent with
+     the same design choice already made for the power derate logic.
+
+     Once triggered, this is a ONE-WAY, LATCHING state for the remainder
+     of this simulation run (mirrors a real vehicle requiring a full power-
+     down/power-up cycle to clear a hard contactor fault. This simulation
+     now models that power cycle explicitly (Phase 5 addition) via
+     Anomaly::RequestPowerCycle -- see SimulatePowerCycle() and
+     tmrPowerCycleCheck below -- so multi-scenario test sequences (see
+     TestScenarios.can) can run a hard-cutoff scenario followed by
+     further scenarios without the entire node staying frozen for the
+     rest of the run. This is a deliberate TEST CONVENIENCE, not a
+     contradiction of the "hard cutoff is one-way" design: the reset is
+     modeled as requiring an explicit, out-of-band power-cycle request,
+     mirroring how a real vehicle would require a full physical
+     power-down/power-up sequence, not something that happens on its
+     own or automatically. */
+  const double kTempHardCutoff = 65.0;  // C, hard fault threshold (above the
+                                          // 60C soft-limit-full ceiling, so
+                                          // soft limiting always gets a
+                                          // chance to act first)
+  int gHardCutoffTriggered = 0;          // 0/1, latching flag
+  int gHardCutoffOpeningStep = 0;        // counts elapsed 100ms cycles since
+                                          // (and including) the triggering
+                                          // cycle; uncapped, see
+                                          // AdvanceHardCutoff() for semantics
+  const int kContactorOpeningSteps = 2;  // ~200ms transition, approximating
+                                          // real relay physical actuation time
+  msTimer tmrTemperatureDerivedLogic;     // dedicated timer, see rationale
+                                          // at AdvanceHardCutoff() below
+
+  /* ---------------- simulated power cycle (Phase 5 addition) ----------------
+     Anomaly::RequestPowerCycle (System Variable, Integer 0/1) is watched
+     by tmrPowerCycleCheck below. When TestScenarios.can sets it to 1,
+     SimulatePowerCycle() resets ALL of this node's state back to initial
+     values (including the latched hard-cutoff flags) and this node
+     clears the request variable back to 0 itself, so the requester does
+     not need a separate "did it finish" acknowledgement signal. */
+  msTimer tmrPowerCycleCheck;
+
+  /* ---------------- UDS diagnostics (Step 8 addition) ----------------
+     Mechanism (raw-frame receive/parse/respond via .byte(n), no .cdd
+     Diagnostic Description file) was validated standalone first in
+     UDS_MinimalTest.can/UDS_MinimalTest_Requester.can/UDS_TimestampTest.can
+     before being wired in here -- see those files for the isolated
+     validation notes. Reusing the same 0x7E0 request / 0x7E8 response ID
+     pair (UNVERIFIED against a real Diagnostic Console, since this
+     project's CANoe configuration has no .cdd; confirm via the ID-sniff
+     procedure in UDS_MinimalTest.can's header if a real tester tool is
+     used later and gets no response).
+
+     DESIGN DECISION (per project discussion): only the HARD CUTOFF
+     (gHardCutoffTriggered latching to 1) generates a DTC. The soft-limit
+     power derate (hot or cold side) does NOT generate a DTC -- derate is
+     the BMS's protection logic working as intended, not a fault
+     condition, matching how a real vehicle's DTC design would treat a
+     normal protective response differently from an actual fault/limp
+     condition. Undertemperature never reaches hard cutoff at all (see
+     kTempHardCutoff design notes above), so in practice only the hot
+     active-fault/passive-hot hard-cutoff path can ever set this DTC.
+
+     DESIGN DECISION (per project discussion): SimulatePowerCycle() does
+     NOT clear gDtcStored/gFreezeFrame* -- a real vehicle's power-down/
+     power-up cycle does not erase a stored DTC, only an explicit
+     "clear diagnostic information" service (UDS 0x14, not implemented
+     in this minimal step) does. This is why gDtcStored is a SEPARATE
+     latch from gHardCutoffTriggered: the latter is cleared by
+     SimulatePowerCycle() (allowing the node to resume normal operation
+     for the next test phase), while the former persists across it
+     (allowing a later diagnostic read to still show the fault occurred,
+     even after the vehicle has "recovered" operationally) -- this
+     mirrors the real-world distinction between "the fault condition is
+     no longer active" and "the fault was recorded as having happened". */
+  message 0x7E0 msgDiagRequest;
+  message 0x7E8 msgDiagResponse;
+
+  const byte kUdsServiceReadDTCInformation = 0x19;
+  const byte kUdsSubfunctionReportDTCByStatusMask = 0x02;
+  const byte kUdsServiceReadDTCInfoPositiveResponse = 0x59;
+
+  /* ClearDiagnosticInformation (service 0x14, per project ToDo's
+     "optional" item -- added here). Real UDS ClearDiagnosticInformation
+     takes a 3-byte groupOfDTC parameter (which DTC(s) to clear; 0xFFFFFF
+     means "all"), but since this project's simulation only ever has ONE
+     possible DTC, the groupOfDTC parameter is read (for protocol realism
+     -- a request that omits it is rejected as malformed, matching real
+     UDS behavior) but not actually inspected/compared against anything
+     -- any syntactically valid request clears the one DTC this
+     simulation can ever store. Positive response for this service has
+     no additional data beyond the echoed service ID (per UDS spec,
+     ClearDiagnosticInformation's positive response is exactly 1 byte:
+     0x54). */
+  const byte kUdsServiceClearDiagnosticInformation = 0x14;
+  const byte kUdsServiceClearDiagnosticInfoPositiveResponse = 0x54;
+
+  /* DTC encoding: 3-byte UDS-style code, chosen arbitrarily for this
+     project (no real manufacturer-assigned DTC table exists for a
+     from-scratch reverse-engineered DBC project) but kept in the
+     conventional 0xPBSSSS-style numeric range used by real automotive
+     DTCs, high byte first. 0x0A per SAE J2012 numbering conventions
+     commonly denotes powertrain-related codes in the 0x0Axxxx block;
+     kept simple here as a single fixed high-temperature-hard-cutoff
+     code rather than building out a full DTC taxonomy, since only one
+     hard-cutoff condition exists in this project's simulated logic. */
+  const byte kDtcHighTempHardCutoffByte1 = 0x0A;
+  const byte kDtcHighTempHardCutoffByte2 = 0x41;
+  const byte kDtcHighTempHardCutoffByte3 = 0x00;
+
+  /* DTC status byte bit meanings (subset of the full UDS status-mask
+     bitfield actually used here -- only the two bits this project's
+     logic can distinguish are set; the rest of the byte's bits per the
+     UDS spec, e.g. "pending", "confirmed" test-cycle bits, are not
+     modeled by this simplified simulation and stay 0):
+       bit0 (0x01) testFailed            -- fault condition currently active
+       bit2 (0x04) confirmedDTC          -- fault has been confirmed/stored
+     0x05 = both set (active AND stored); 0x04 = stored but not currently
+     active (matches the "hard cutoff cleared via power cycle, but DTC
+     was already stored" state described above). */
+  const byte kDtcStatusActiveAndStored = 0x05;
+  const byte kDtcStatusStoredNotActive = 0x04;
+
+  int gDtcStored = 0;  // 0/1 -- separate, non-power-cycle-cleared latch,
+                        // see design note above. Can be cleared back to
+                        // 0 by a real ClearDiagnosticInformation (0x14)
+                        // request (see on message 0x7E0 below) -- but NOT
+                        // by SimulatePowerCycle(), per this project's
+                        // design decision.
+
+  /* Freeze Frame: snapshot of key signals AT THE MOMENT the hard cutoff
+     triggered (Freeze Frame semantics per UDS convention -- capture
+     once, do not keep updating). Deliberately a small, fixed subset of
+     signals rather than the full signal set, matching real Freeze Frame
+     practice (a curated diagnostic snapshot, not a full bus dump).
+     kFreezeFrameTimeUnitsPerSecond documents timeNow()'s units in this
+     specific CANoe environment, confirmed via UDS_TimestampTest.can:
+     empirically, timeNow() returned 200000 at approximately 2.0s of
+     elapsed measurement time (triggered by a 2000ms setTimer), i.e.
+     100000 timeNow() units per second (10 microseconds per unit) --
+     NOT the more commonly-assumed 0.1ms or 1ms units seen in some other
+     CAPL/CANoe environments/documentation, so this was verified
+     empirically rather than assumed. */
+  const double kFreezeFrameTimeUnitsPerSecond = 100000.0;
+  double gFreezeFramePackTemp = 0.0;
+  double gFreezeFrameMaxDischargePower = 0.0;
+  int    gFreezeFrameContactorState = 0;
+  double gFreezeFrameTimeSeconds = 0.0;
+
+  /* ---------------- UDS ReadDataByIdentifier / 0x22 (Step 8 extension) ----------------
+     5 DIDs spanning all 3 domains, matching this project's LSTM feature
+     set exactly (see prepare_windows.py's FEATURE_COLUMNS) -- chosen
+     deliberately so the diagnostic-read story and the anomaly-detection
+     story reference the same underlying signals, rather than an
+     unrelated ad-hoc set.
+
+     DESIGN NOTE -- cross-node data (0xF193/0xF194): Battery_ECU cannot
+     directly read ThermalCtrl_ECU's or DriveInverter_ECU's internal
+     variables (each node's CAPL program is its own independent scope --
+     the only way one node learns another's state is by listening to
+     that node's CAN transmissions on the bus, the same general
+     principle ThermalCtrl_ECU.can and DriveInverter_ECU.can already use
+     to detect Battery_ECU's contactor-open state via msgBMSstatus, just
+     applied here in the opposite direction). So this
+     acts as a diagnostic GATEWAY for those two DIDs: it passively
+     listens to ID241VCFRONT_coolant (from ThermalCtrl_ECU) and
+     ID108DIR_torque (from DriveInverter_ECU) on the bus, caches the
+     latest value of each, and reports the cached value when asked --
+     it does NOT actively query those nodes on demand (a real UDS
+     gateway ECU forwarding a request to another ECU and waiting for
+     its response would need actual request/response relaying, which is
+     a materially bigger scope increase not undertaken here). This means
+     a 0xF193/0xF194 read reflects "the last value Battery_ECU overheard
+     on the bus", which could in principle be up to one signal period
+     (100ms for both of these) stale -- acceptable for this project's
+     diagnostic-demo purpose, called out here so it isn't mistaken for
+     a live, guaranteed-fresh read. */
+  /* NOTE -- UNVERIFIED TYPE: "word" (16-bit unsigned) has not been used
+     anywhere else in this project (every prior declaration uses int,
+     double, byte, or long). If this fails to compile, replace "word"
+     with "int" throughout this DID block and requestedDid's declaration
+     below -- int is already fully verified in this environment and is
+     wide enough for these 16-bit DID values regardless. */
+  const word kDidBatteryPackTemp        = 0xF190;
+  const word kDidBatteryMaxDischargePower = 0xF191;
+  const word kDidBatteryContactorState  = 0xF192;
+  const word kDidThermalCoolantFlow     = 0xF193; // cross-node, see note above
+  const word kDidDriveTorqueCommand     = 0xF194; // cross-node, see note above
+
+  const byte kUdsServiceReadDataByIdentifier = 0x22;
+  const byte kUdsServiceReadDataByIdPositiveResponse = 0x62;
+
+  double gCachedCoolantFlowBatActual = 0.0; // from ID241VCFRONT_coolant,
+                                              // overheard on the bus
+  double gCachedTorqueCommand = 0.0;         // from ID108DIR_torque,
+                                              // overheard on the bus
+
+  /* ---------------- UDS ReadDTCInformation subfunction 0x04
+     (reportDTCSnapshotRecordByDTCNumber) -- Step 8 extension ----------------
+     Actually exposes gFreezeFrame* over the diagnostic link (previously
+     only visible in the Write-window log line, a known/deliberate scope
+     limit called out when this project's Step 8 work first added the
+     Freeze Frame capture). Per UDS spec this subfunction takes a DTC
+     number + a snapshot record number as request parameters; since this
+     simulation only ever has ONE possible DTC and ONE snapshot per DTC
+     (no history of multiple past faults), neither parameter is actually
+     compared against anything -- any syntactically valid request
+     (correct length) for this subfunction returns the one Freeze Frame
+     this project can ever have, mirroring the same simplification
+     already applied to 0x14's groupOfDTC parameter. */
+  const byte kUdsSubfunctionReportDTCSnapshotRecordByDTCNumber = 0x04;
+}
+
+/* ============================================================
+   Manual physical-value -> raw-value conversion.
+   raw = (physical - offset) / factor   (mirrors the standard DBC formula)
+   ============================================================ */
+double PhysToRaw(double physicalValue, double factor, double offset)
+{
+  return (physicalValue - offset) / factor;
+}
+
+/* ============================================================
+   UDS response byte-packing helpers (Step 8 extension, 0x22/0x19-0x04).
+
+   NOTE -- UNVERIFIED SYNTAX / HIGH RISK: SetResponseFloatBytes() below
+   assumes CAPL provides some built-in way to reinterpret a double's raw
+   IEEE-754 bit pattern as bytes (needed to send a signal like packTemp
+   as a standard 4-byte float in a UDS response, matching how many real
+   UDS DIDs are defined). This is NOT the same kind of operation as
+   PhysToRaw() above (which is ordinary arithmetic, fully verified
+   throughout this project) -- it is a bit-level type reinterpretation,
+   which many C-like languages support via a union or explicit cast, but
+   CAPL's specific support for this has NOT been verified in this
+   environment. If this fails to compile, the pragmatic fallback used by
+   SetResponseFixedPointTemp16() below (send a SCALED INTEGER instead of
+   a raw float, exactly like this project's existing DBC signals already
+   do via PhysToRaw/the factor-and-offset convention) should be applied
+   to ALL the 0x22 DIDs as well, not just the Freeze Frame temperature --
+   test SetResponseFloatBytes() in isolation first (e.g. via a temporary
+   Write-window round-trip check: pack a known value, then unpack it back
+   and confirm it matches) before trusting any 0x22 DID's response value
+   in a real diagnostic tool.
+
+   offset: starting byte index within msgDiagResponse to write into
+   (caller has already set msgDiagResponse.dlc to the correct final
+   length before calling this).
+   ============================================================ */
+void SetResponseFloatBytes(int offset, double value)
+{
+  long rawValue;
+
+  /* REVISED (confirmed via compile test): the original attempt used a
+     pointer-cast IEEE-754 bit reinterpretation ("asLong = *((long*)&
+     asFloat);"), which CAPL rejected with a parse error -- this specific
+     C idiom is not supported. Replaced with the same scaled-integer
+     approach SetResponseFixedPointTemp16() below already uses: a 4-byte
+     signed integer with a fixed scale factor, ordinary arithmetic only,
+     no pointer/type-punning. Scale factor 0.01 per LSB gives 2 decimal
+     digits of precision across a +-21474836.47 range, comfortably
+     covering every physical value sent through this function in this
+     project (temperatures, kW, LPM, Nm all stay well under six digits).
+     IMPORTANT: despite this function's name (kept unchanged so the 0x22
+     call sites above did not all need renaming), the wire format is NOT
+     an IEEE-754 float -- it is this scaled integer. Any reader of a 0x22
+     response for one of these DIDs must divide the received 4-byte
+     signed integer by 100 to recover the physical value, not interpret
+     it as a raw float. */
+  rawValue = value * 100.0;  // 0.01 per LSB
+
+  msgDiagResponse.byte(offset)     = (rawValue >> 24) & 0xFF;
+  msgDiagResponse.byte(offset + 1) = (rawValue >> 16) & 0xFF;
+  msgDiagResponse.byte(offset + 2) = (rawValue >> 8) & 0xFF;
+  msgDiagResponse.byte(offset + 3) = rawValue & 0xFF;
+}
+
+/* ============================================================
+   Fallback-style encoding actually used for the Freeze Frame
+   temperature in the 0x19 subfunction 0x04 response (see the byte-
+   budget note at that call site for why 2 bytes were needed instead of
+   4 there). This is ORDINARY ARITHMETIC (same PhysToRaw-style pattern
+   already verified throughout this project), NOT the higher-risk
+   bit-reinterpretation SetResponseFloatBytes() above attempts -- kept
+   as a separate, clearly-lower-risk function so it isn't accidentally
+   lumped in with that unverified one.
+
+   Encoding: signed 16-bit integer, scale factor 0.1C per LSB (matches
+   this project's existing DBC convention for temperature-like signals,
+   e.g. BattBrickTempMax332's 0.5-per-LSB factor elsewhere in this
+   file -- 0.1C/LSB chosen here for finer resolution since this value is
+   sent completely standalone rather than packed tightly alongside many
+   other signals in a DBC message). Range: +-3276.7C, vastly wider than
+   this project's actual -25C~100C physical range, so no realistic
+   value from this simulation can overflow it.
+   ============================================================ */
+void SetResponseFixedPointTemp16(int offset, double physicalTempC)
+{
+  long rawValue;
+
+  rawValue = physicalTempC * 10.0; // 0.1C/LSB
+
+  msgDiagResponse.byte(offset)     = (rawValue >> 8) & 0xFF;
+  msgDiagResponse.byte(offset + 1) = rawValue & 0xFF;
+}
+
+/* ============================================================
+   UDS negative response (0x7F), Step 8 extension. Per UDS spec, format
+   is fixed: byte0=0x7F, byte1=echoed original service ID, byte2=NRC
+   (Negative Response Code). Common NRCs used by this project's minimal
+   implementation:
+     0x11 serviceNotSupported        -- service ID not recognized at all
+     0x12 subFunctionNotSupported    -- service recognized, subfunction
+                                         (e.g. ReadDTCInformation's byte1)
+                                         is not
+     0x13 incorrectLengthOrInvalidFormat -- dlc too short for the
+                                         service/subfunction's required
+                                         parameters
+     0x31 requestOutOfRange          -- e.g. an unrecognized DID for 0x22
+   NOT every malformed-input case in this file sends a negative response
+   -- per UDS convention (and real ECU practice), a request too short to
+   even contain a service ID byte gets no response at all (there is
+   nothing valid to echo back), rather than a negative response to an
+   essentially unparseable frame. That single case (this.dlc < 1) is the
+   only one NOT wired to this helper -- every other malformed/
+   unrecognized case in this file's on message 0x7E0 handler now uses it.
+   ============================================================ */
+/* ============================================================
+   CanTp migration (this revision): the UDS diagnostics handler below
+   was moved from a raw "on message 0x7E0" frame listener + output()
+   sender to the osek_tp.dll CanTp connection API, so that a proper
+   ISO-TP transport layer is used instead of hand-rolled single-frame
+   CAN bytes. This was required so a DoIP<->CAN gateway (added in a
+   separate module) can forward requests to this node using the
+   standard CanTpSendData()/CanTp_ReceptionInd() calls, which add/strip
+   the ISO-TP PCI (length) byte automatically -- the previous raw-frame
+   implementation had no PCI byte at all, which is incompatible with
+   any sender going through osek_tp.dll (confirmed by testing: the
+   gateway's CanTp-sent frames arrived here as [PCI_byte, service_id,
+   ...] instead of [service_id, ...], causing every request to be
+   misread as an unrecognized service).
+
+   ONLY the receive/send plumbing changed. Every byte of the UDS
+   service-dispatch logic below (0x14/0x19/0x22 branches, DID table,
+   DTC/Freeze Frame handling, negative-response NRC values) is
+   unchanged from the previous revision -- see "on message 0x7E0"
+   -> "CanTp_ReceptionInd" further down for the specifics of how the
+   request-byte-access syntax was adapted with minimal-diff intent. */
+
+on preStart
+{
+  gCanTpHandle = CanTpCreateConnection(0);
+  CanTpSetRxIdentifier(gCanTpHandle, 0x7E0);
+  CanTpSetTxIdentifier(gCanTpHandle, 0x7E8);
+  CanTpSetBlockSize(gCanTpHandle, 0);
+  CanTpSetSTmin(gCanTpHandle, 5);
+  write("[Battery_ECU] CanTp connection created, Rx=0x7E0 Tx=0x7E8");
+}
+
+/* Sends whatever is currently held in msgDiagResponse (dlc + byte(0..n))
+   over the CanTp connection instead of a raw output(). Every existing
+   call site in this file that used to say "output(msgDiagResponse);"
+   now says "SendDiagResponseViaCanTp();" instead -- no other part of
+   any call site changed. */
+void SendDiagResponseViaCanTp()
+{
+  byte respData[8];
+  long i;
+
+  for (i = 0; i < msgDiagResponse.dlc && i < 8; i = i + 1)
+  {
+    respData[i] = msgDiagResponse.byte(i);
+  }
+  CanTpSendData(gCanTpHandle, respData, msgDiagResponse.dlc);
+}
+
+CanTp_SendCon(long handle, dword txCount)
+{
+  write("[Battery_ECU] CanTp_SendCon, %d bytes", txCount);
+}
+
+CanTp_ErrorInd(long handle, long error)
+{
+  write("[Battery_ECU] CanTp_ErrorInd, error=%d", error);
+}
+
+void SendNegativeResponse(byte originalServiceId, byte nrc)
+{
+  msgDiagResponse.dlc = 3;
+  msgDiagResponse.byte(0) = 0x7F;
+  msgDiagResponse.byte(1) = originalServiceId;
+  msgDiagResponse.byte(2) = nrc;
+  SendDiagResponseViaCanTp();
+
+  write("[Battery_ECU] UDS negative response sent: service=0x%.2X NRC=0x%.2X",
+        originalServiceId, nrc);
+}
+
+/* ============================================================
+   Simple LCG pseudo-random generator, returns 0..999
+   ============================================================ */
+long NextRand999()
+{
+  long result;
+  gRandSeed = (gRandSeed * 1103515245 + 12345) & 0x7FFFFFFF;
+  result = gRandSeed % 1000;
+  return result;
+}
+
+/* ============================================================
+   Unified power derate logic, driven purely by gPackTempMax regardless
+   of whether the temperature got there via the active anomaly state
+   machine or the passive ambient-drift model. Called once per 100ms
+   cycle from both tmrAnomalyStep and tmrPassiveThermal.
+
+   sourceIsActive: 1 if called from the active-fault path (for the log
+   message's source tag), 0 if called from the passive path.
+   ============================================================ */
+void UpdatePowerDerate(int sourceIsActive)
+{
+  double targetPower;
+  double ratio;
+  long r;
+  double noise;
+  int nowDerated;
+
+  if (gPackTempMax >= kTempPowerDerateFull)
+  {
+    targetPower = kMinDischargePowerUnderFault; // hot-side full derate
+  }
+  else if (gPackTempMax >= kTempPowerDerateStart)
+  {
+    ratio = (gPackTempMax - kTempPowerDerateStart) / (kTempPowerDerateFull - kTempPowerDerateStart);
+    targetPower = 250.0 - ratio * (250.0 - kMinDischargePowerUnderFault); // hot-side ramp
+  }
+  else if (gPackTempMax <= kTempPowerDerateFullCold)
+  {
+    targetPower = kMinDischargePowerUnderFault; // cold-side full derate
+  }
+  else if (gPackTempMax <= kTempPowerDerateStartCold)
+  {
+    /* Cold-side ramp: as gPackTempMax falls from kTempPowerDerateStartCold
+       (0C) down to kTempPowerDerateFullCold (-10C), ratio goes from 0 to 1,
+       symmetric in form to the hot-side ramp above. */
+    ratio = (kTempPowerDerateStartCold - gPackTempMax) / (kTempPowerDerateStartCold - kTempPowerDerateFullCold);
+    targetPower = 250.0 - ratio * (250.0 - kMinDischargePowerUnderFault);
+  }
+  else
+  {
+    targetPower = 250.0; // normal range: between 0C and 48C
+  }
+
+  /* Smooth first-order approach toward the temperature-derived target --
+     replaces both the old instantaneous jump-to-target assignment and the
+     old large-amplitude independent random walk that used to run only
+     when gAnomalyState==0. Power now tracks temperature as its primary
+     driver; the noise below is a small perturbation on top of that. */
+  gMaxDischargePower = gMaxDischargePower + (targetPower - gMaxDischargePower) * (0.1 / kPowerTau);
+
+  r = NextRand999();
+  noise = ((double)(r % 41) - 20.0) / 100.0;
+  gMaxDischargePower = gMaxDischargePower + noise;
+  if (gMaxDischargePower < kMinDischargePowerUnderFault) gMaxDischargePower = kMinDischargePowerUnderFault;
+  if (gMaxDischargePower > 280.0) gMaxDischargePower = 280.0;
+
+  /* Boundary-crossing log: fire once when entering/leaving the derate
+     zone, not every 100ms. Source tag distinguishes an internal active
+     fault from ambient-driven passive heating/cooling, since both can
+     now trigger the same protection response. Written as separate write()
+     calls per branch (rather than a ternary expression fed into %s)
+     since that combination has not been verified to compile in this
+     CAPL environment -- several other seemingly-standard constructs have
+     not behaved as expected here (see file header notes).
+
+     Verified (short diagnostic run, constant 25C ambient): nowDerated and
+     gWasDerated both stay at 0 the entire time with no spurious flips, so
+     this state machine itself is confirmed correct. The earlier missing
+     ACTIVE/CLEARED lines were simply because temperature never actually
+     crossed the 48C threshold in those test runs, not a logic bug.
+
+     Updated for the cold-side branch (Phase 5): nowDerated is 1 whenever
+     EITHER the hot-side or cold-side derate zone is active, matching the
+     symmetric two-branch design in the targetPower calculation above. */
+  if (gPackTempMax >= kTempPowerDerateStart || gPackTempMax <= kTempPowerDerateStartCold)
+  {
+    nowDerated = 1;
+  }
+  else
+  {
+    nowDerated = 0;
+  }
+  if (nowDerated != gWasDerated)
+  {
+    if (nowDerated == 1 && sourceIsActive == 1)
+    {
+      write("[Battery_ECU] Power derate ACTIVE (source=ACTIVE_FAULT): packTemp=%.1fC target=%.1fkW",
+            gPackTempMax, targetPower);
+    }
+    else if (nowDerated == 1 && sourceIsActive == 0)
+    {
+      write("[Battery_ECU] Power derate ACTIVE (source=PASSIVE_AMBIENT): packTemp=%.1fC target=%.1fkW",
+            gPackTempMax, targetPower);
+    }
+    else if (nowDerated == 0 && sourceIsActive == 1)
+    {
+      write("[Battery_ECU] Power derate CLEARED (source=ACTIVE_FAULT): packTemp=%.1fC, power recovering to full.",
+            gPackTempMax);
+    }
+    else
+    {
+      write("[Battery_ECU] Power derate CLEARED (source=PASSIVE_AMBIENT): packTemp=%.1fC, power recovering to full.",
+            gPackTempMax);
+    }
+    gWasDerated = nowDerated;
+  }
+}
+
+/* ============================================================
+   Read-only hard-cutoff check: returns 1 if a hard cutoff is latched
+   (regardless of source), 0 otherwise. Called from tmrPassiveThermal and
+   tmrAnomalyStep to decide whether to freeze (skip) their own temperature
+   updates this cycle.
+   ============================================================ */
+int IsHardCutoffActive()
+{
+  return gHardCutoffTriggered;
+}
+
+/* ============================================================
+   Advances the hard-cutoff state: detects the initial trigger crossing
+   kTempHardCutoff, and steps the OPENING->OPEN transition counter.
+
+   This runs on its OWN dedicated 100ms timer (tmrTemperatureDerivedLogic)
+   rather than being called from tmrPassiveThermal/tmrAnomalyStep
+   directly. Two independent 100ms timers firing in the same simulation
+   cycle have no guaranteed relative order in CAPL, so if this logic
+   lived inside both callers, the trigger-detection and step-counter
+   could each run 0, 1, or 2 times per 100ms depending on firing order --
+   a subtle timing race. A single dedicated timer makes "exactly once
+   per 100ms" unambiguous.
+
+   Semantics of gHardCutoffOpeningStep: counts elapsed 100ms cycles SINCE
+   AND INCLUDING the triggering cycle, with NO upper cap applied here
+   (unlike the earlier revision, which capped the counter at
+   kContactorOpeningSteps and left tmrBMSstatus to infer OPEN from the
+   counter having "stalled" at the cap -- that produced an extra 100ms
+   cycle of OPENING because the capped value was indistinguishable from
+   "still transitioning" for one extra cycle before falling through).
+   tmrBMSstatus does the OPENING-vs-OPEN decision with a single clean
+   comparison: OPENING while gHardCutoffOpeningStep <= kContactorOpeningSteps,
+   OPEN once it exceeds that -- since the counter here is never capped,
+   this comparison is unambiguous and OPENING is observed for exactly
+   kContactorOpeningSteps cycles (200ms for kContactorOpeningSteps=2).
+
+   (Confirmed via .asc analysis that the earlier capped-counter design
+   produced a 300ms OPENING duration instead of the intended 200ms.) */
+void AdvanceHardCutoff()
+{
+  if (gHardCutoffTriggered == 1)
+  {
+    gHardCutoffOpeningStep = gHardCutoffOpeningStep + 1;
+    return;
+  }
+
+  if (gPackTempMax >= kTempHardCutoff)
+  {
+    gHardCutoffTriggered = 1;
+    gHardCutoffOpeningStep = 1;  // triggering cycle counts as cycle 1 of the transition
+    write("[Battery_ECU] *** HARD CUTOFF TRIGGERED *** packTemp=%.1fC exceeded %.1fC. "
+          "BMS_state -> FAULT, contactor opening. All battery signals now FROZEN "
+          "(latched for remainder of this run; a real vehicle would require a "
+          "full power-down/power-up cycle to clear this).",
+          gPackTempMax, kTempHardCutoff);
+
+    /* UDS DTC + Freeze Frame (Step 8 addition): captured ONCE, right here
+       at the same trigger point as everything else above -- reuses this
+       function's existing "exactly once per hard cutoff, no cross-timer
+       race" guarantee (see this function's header comment) rather than
+       introducing a second, separately-timed capture point that could
+       race against this one. gDtcStored is intentionally NOT reset by
+       SimulatePowerCycle() (see its own design-note comment at
+       gDtcStored's declaration) -- if a second hard cutoff happens later
+       in the same run (after a power cycle), this branch fires again and
+       simply overwrites the Freeze Frame with the newer event's data,
+       matching how a real single-DTC-slot Freeze Frame would behave
+       (this project does not implement multiple simultaneous/historical
+       DTC slots). */
+    gDtcStored = 1;
+    gFreezeFramePackTemp = gPackTempMax;
+    gFreezeFrameMaxDischargePower = gMaxDischargePower;
+    gFreezeFrameContactorState = 2;  // BMS_CTRSET_OPENING -- the contactor
+                                       // state this SAME cycle is about to
+                                       // be set to, a few lines below in
+                                       // tmrTemperatureDerivedLogic (see
+                                       // that function -- it runs
+                                       // AdvanceHardCutoff() first, then
+                                       // derives BMS_contactorState from
+                                       // gHardCutoffOpeningStep, which this
+                                       // trigger branch just set to 1, i.e.
+                                       // "OPENING" per that function's own
+                                       // <= kContactorOpeningSteps check).
+                                       // Hard-coded to the known enum value
+                                       // here rather than read back from
+                                       // msgBMSstatus, since that signal
+                                       // has not been assigned yet this
+                                       // cycle at this point in execution.
+    gFreezeFrameTimeSeconds = timeNow() / kFreezeFrameTimeUnitsPerSecond;
+
+    write("[Battery_ECU] Freeze Frame captured: packTemp=%.1fC maxDischargePower=%.1fkW "
+          "contactorState=%d(OPENING) t=%.3fs",
+          gFreezeFramePackTemp, gFreezeFrameMaxDischargePower,
+          gFreezeFrameContactorState, gFreezeFrameTimeSeconds);
+  }
+}
+
+/* ============================================================
+   Single unified entry point for all logic that must react to
+   gPackTempMax with a guaranteed, unambiguous order of operations:
+     1. advance hard-cutoff detection/transition first
+     2. THEN decide whether power derate should still run this cycle
+
+   This replaces the previous design where UpdatePowerDerate() was called
+   independently from BOTH tmrPassiveThermal and tmrAnomalyStep, each
+   re-checking IsHardCutoffActive() on their own 100ms timer. Because CAPL
+   gives no guaranteed relative firing order between independent 100ms
+   timers, that design had a real (if small) race: a caller could run
+   UpdatePowerDerate() in the same 100ms slot where AdvanceHardCutoff()
+   had not yet flipped gHardCutoffTriggered, producing one extra small
+   noise step after the "freeze" was supposed to have taken effect
+   (observed as a ~0.05kW discrepancy in BMS_maxDischargePower's
+   otherwise-frozen value in testing). Running both steps back-to-back in
+   one function, on one timer, makes the ordering unconditionally correct.
+   ============================================================ */
+on timer tmrTemperatureDerivedLogic
+{
+  int sourceIsActive;
+
+  setTimer(tmrTemperatureDerivedLogic, 100);
+
+  AdvanceHardCutoff();
+
+  if (gHardCutoffTriggered == 0)
+  {
+    if (gAnomalyState != 0)
+    {
+      sourceIsActive = 1;
+    }
+    else
+    {
+      sourceIsActive = 0;
+    }
+    UpdatePowerDerate(sourceIsActive);
+  }
+  /* else: frozen, UpdatePowerDerate() intentionally not called at all. */
+
+  /* BMS_state/BMS_contactorState/BMS_hvState assignment now happens HERE,
+     immediately after AdvanceHardCutoff() in the same function call,
+     rather than in a separate tmrBMSstatus timer. Two independent 100ms
+     timers (this one and a hypothetical separate tmrBMSstatus) have no
+     guaranteed relative firing order in CAPL -- if AdvanceHardCutoff()
+     (which increments gHardCutoffOpeningStep) and the OPENING/OPEN
+     decision based on that counter lived in different timers, the
+     decision could run before OR after the increment in any given
+     100ms slot, depending on firing order. That ambiguity is exactly
+     what produced a confirmed, repeatable 300ms OPENING duration instead
+     of the intended 200ms in testing (verified via .asc analysis across
+     multiple runs) -- doing both steps back-to-back in one function
+     call removes the ambiguity entirely. */
+  if (IsHardCutoffActive() == 1)
+  {
+    msgBMSstatus.BMS_state = 6; // BMS_FAULT
+
+    if (gHardCutoffOpeningStep <= kContactorOpeningSteps)
+    {
+      msgBMSstatus.BMS_contactorState = 2; // BMS_CTRSET_OPENING
+      msgBMSstatus.BMS_hvState = 2;        // HV_GOING_DOWN
+    }
+    else
+    {
+      msgBMSstatus.BMS_contactorState = 1; // BMS_CTRSET_OPEN
+      msgBMSstatus.BMS_hvState = 0;        // HV_DOWN
+    }
+
+    msgBMSstatus.BMS_diLimpRequest = 0; // LIMP_REQUEST_NONE (hard cutoff,
+                                          // not a weld fault)
+  }
+  else
+  {
+    msgBMSstatus.BMS_state = 1;          // BMS_DRIVE
+    msgBMSstatus.BMS_contactorState = 4; // BMS_CTRSET_CLOSED
+    msgBMSstatus.BMS_hvState = 6;        // HV_UP
+    msgBMSstatus.BMS_diLimpRequest = 0;  // LIMP_REQUEST_NONE
+  }
+
+  output(msgBMSstatus);
+}
+
+/* ============================================================
+   Simulated power cycle (Phase 5 addition): resets ALL state back to
+   initial values, including the latched hard-cutoff flags. See the
+   design-note comment at gHardCutoffTriggered's declaration for why
+   this is a deliberate test convenience, not a contradiction of the
+   "hard cutoff is one-way" design.
+
+   gRandSeed is intentionally NOT reset -- letting the pseudo-random
+   sequence continue rather than repeat means each scenario after a
+   power cycle still gets fresh-looking noise, rather than an
+   unnaturally identical noise pattern to the previous scenario.
+   ============================================================ */
+void SimulatePowerCycle()
+{
+  gBrickTempMax = 25.0;
+  gPackTempMax  = 25.0;
+  gPackTempMin  = 23.0;
+  gDissipation  = 2.0;
+  gFlowRequest  = 5.0;
+  gMaxDischargePower = 250.0;
+  gMaxRegenPower     = 60.0;
+
+  gAnomalyState = 0;
+  gAmbientTemp = 25.0;
+  gWasDerated = 0;
+
+  gHardCutoffTriggered = 0;
+  gHardCutoffOpeningStep = 0;
+
+  /* DELIBERATELY NOT reset here: gDtcStored, gFreezeFramePackTemp,
+     gFreezeFrameMaxDischargePower, gFreezeFrameContactorState,
+     gFreezeFrameTimeSeconds. Per project design decision (Step 8): a
+     real vehicle's power-down/power-up cycle does not erase a stored
+     DTC or its Freeze Frame -- only an explicit UDS "clear diagnostic
+     information" service (0x14, not implemented in this project) does.
+     This is intentional and matches AdvanceHardCutoff()'s design note
+     at gDtcStored's declaration; it is called out explicitly here too
+     so a future edit does not "fix" this as a missed reset by mistake. */
+
+  write("[Battery_ECU] *** SIMULATED POWER CYCLE *** All state reset to "
+        "initial values (represents a real vehicle power-down/power-up "
+        "cycle, the only way a real hard cutoff fault would be cleared). "
+        "NOTE: any stored DTC/Freeze Frame from a prior hard cutoff is "
+        "NOT cleared by this -- only a real UDS clear-diagnostic-info "
+        "service would do that (not implemented in this project).");
+}
+
+/* ============================================================
+   Watches Anomaly::RequestPowerCycle (System Variable). When
+   TestScenarios.can sets it to 1, performs the reset and clears the
+   request back to 0 itself -- the requester does not need a separate
+   "did it finish" acknowledgement, since this timer's own 100ms period
+   means the reset completes well within a single testWaitForTimeout
+   step in TestScenarios.can.
+   ============================================================ */
+on timer tmrPowerCycleCheck
+{
+  setTimer(tmrPowerCycleCheck, 100);
+
+  if (@sysvar::Anomaly::RequestPowerCycle == 1)
+  {
+    SimulatePowerCycle();
+    @sysvar::Anomaly::RequestPowerCycle = 0;
+  }
+}
+
+/* ============================================================
+   Bounded random walk helper, avoids divergence or edge sticking
+   ============================================================ */
+double RandomWalkBounded(double current, double stepMax, double lowerBound, double upperBound)
+{
+  double step;
+  long r;
+
+  r = NextRand999();
+  step = ((double)r - 500.0) / 500.0 * stepMax;
+  current = current + step;
+
+  if (current < lowerBound)
+  {
+    current = lowerBound + (lowerBound - current) * 0.3;
+  }
+  if (current > upperBound)
+  {
+    current = upperBound - (current - upperBound) * 0.3;
+  }
+  return current;
+}
+
+/* ============================================================
+   on start: initialize message DLC/init values, start periodic timers
+   ============================================================ */
+on start
+{
+  msgBrickMinMax.dlc = 6;
+  msgBMSthermal.dlc = 8;
+  msgPowerAvailable.dlc = 8;
+  msgBMSstatus.dlc = 8;
+  msgDIlimits.dlc = 5;
+
+  setTimer(tmrBrickMinMax, 200);
+  setTimer(tmrBMSthermal, 1000);
+  setTimer(tmrPowerAvailable, 100);
+  setTimer(tmrDIlimits, 200);
+  setTimer(tmrAnomalyStep, 100);
+  setTimer(tmrPassiveThermal, 100);
+  setTimer(tmrTemperatureDerivedLogic, 100);
+  setTimer(tmrPowerCycleCheck, 100);
+
+  write("[Battery_ECU] started.");
+  write("[Battery_ECU] UDS diagnostics active: listening on 0x7E0 for "
+        "ReadDTCInformation (0x19 0x02) -- returns a real DTC only if a "
+        "hard cutoff has actually occurred (gDtcStored=1), otherwise "
+        "reports no DTC stored.");
+}
+
+/* ============================================================
+   Passive thermal model: ambient-driven temperature drift.
+   Runs continuously (no on/off switch, unlike TriggerCellTempRise) but
+   only takes effect while gAnomalyState==0, so it never fights with the
+   active anomaly ramp/derate logic above. Setting Anomaly::AmbientTemperature
+   away from the 25C baseline (e.g. -10 for a cold scenario, 50 for a hot
+   passive scenario) is enough to drive this model; no separate trigger
+   flag is needed because the exponential approach naturally settles once
+   gBrickTempMax/gPackTempMax reach the ambient value.
+   ============================================================ */
+on timer tmrPassiveThermal
+{
+  setTimer(tmrPassiveThermal, 100);
+
+  gAmbientTemp = @sysvar::Anomaly::AmbientTemperature;
+
+  if (IsHardCutoffActive() == 1)
+  {
+    /* Frozen: do not update temperature, dissipation, flow request, or
+       power derate. Everything stays at its last value before cutoff,
+       except BMS_contactorState/BMS_state/BMS_hvState which are driven
+       by tmrBMSstatus based on gHardCutoffTriggered/gHardCutoffOpeningStep. */
+    return;
+  }
+
+  if (gAnomalyState == 0)
+  {
+    gBrickTempMax = gBrickTempMax + (gAmbientTemp - gBrickTempMax) * (0.1 / kThermalTau);
+    gPackTempMax  = gPackTempMax  + (gAmbientTemp - gPackTempMax)  * (0.1 / kThermalTau);
+    // gPackTempMin tracks ~2C below gPackTempMax rather than converging to
+    // the exact same value, to preserve a plausible in-pack temperature
+    // spread instead of collapsing min/max together.
+    gPackTempMin  = gPackTempMin  + (gAmbientTemp - 2.0 - gPackTempMin) * (0.1 / kThermalTau);
+
+    /* UpdatePowerDerate() is no longer called here -- see
+       tmrTemperatureDerivedLogic for why it now runs from a single
+       unified timer alongside AdvanceHardCutoff(). */
+  }
+}
+
+/* ============================================================
+   Anomaly step logic: check System Variable every 100ms and
+   advance the state machine
+   ============================================================ */
+on timer tmrAnomalyStep
+{
+  double riseRate;
+  double targetMax;
+  double stepTemp;
+  double tempDeviation;
+
+  setTimer(tmrAnomalyStep, 100);
+
+  if (IsHardCutoffActive() == 1)
+  {
+    /* Frozen: skip the entire active-fault state machine below. This
+       takes priority over both the "triggered" and "recovering" branches
+       -- once the pack is hot enough for a hard cutoff, the soft-limit
+       ramp/recovery logic no longer applies. */
+    return;
+  }
+
+  if (@sysvar::Anomaly::TriggerCellTempRise == 1)
+  {
+    riseRate  = @sysvar::Anomaly::CellTempRiseRate;
+    targetMax = @sysvar::Anomaly::CellTempTargetMax;
+    if (riseRate <= 0) riseRate = 0.5;
+    if (targetMax <= 0) targetMax = 65.0;
+
+    if (gAnomalyState == 0)
+    {
+      gAnomalyState = 1;
+      write("[Battery_ECU] ANOMALY START: cell temp rise triggered, rate=%.2fC/s target=%.1fC",
+            riseRate, targetMax);
+    }
+
+    stepTemp = riseRate * 0.1;
+    if (gBrickTempMax < targetMax)
+    {
+      gBrickTempMax = gBrickTempMax + stepTemp;
+      if (gBrickTempMax > targetMax)
+      {
+        gBrickTempMax = targetMax;
+      }
+    }
+    else
+    {
+      if (gAnomalyState == 1)
+      {
+        gAnomalyState = 2;
+        write("[Battery_ECU] ANOMALY HOLD: cell temp reached target %.1fC", gBrickTempMax);
+      }
+    }
+
+    gPackTempMax = gPackTempMax + (gBrickTempMax - gPackTempMax) * 0.15;
+    gPackTempMin = gPackTempMin + (gBrickTempMax * 0.85 - gPackTempMin) * 0.1;
+
+    tempDeviation = gPackTempMax - gAmbientTemp;
+    if (tempDeviation < 0) tempDeviation = -tempDeviation;
+
+    gDissipation = 2.0 + tempDeviation * 0.15;
+    if (gDissipation > 20.0) gDissipation = 20.0;
+
+    gFlowRequest = 5.0 + tempDeviation * 0.5;
+    if (gFlowRequest > 30.0) gFlowRequest = 30.0;
+
+    /* UpdatePowerDerate() is no longer called here -- see
+       tmrTemperatureDerivedLogic for why it now runs from a single
+       unified timer alongside AdvanceHardCutoff(). This branch still
+       tracks gAnomalyState==3 purely to drive the DI_limitDischargePower
+       flag in tmrDIlimits and the BMS_notEnoughPowerForHeatPump flag in
+       tmrPowerAvailable -- it no longer computes gMaxDischargePower itself. */
+
+    if (gPackTempMax >= kTempPowerDerateFull && gAnomalyState != 3)
+    {
+      gAnomalyState = 3;
+    }
+    else if (gPackTempMax >= kTempPowerDerateStart && gAnomalyState == 2)
+    {
+      gAnomalyState = 3;
+    }
+  }
+  else
+  {
+    if (gAnomalyState != 0)
+    {
+      gBrickTempMax = gBrickTempMax - 0.3;
+      gPackTempMax  = gPackTempMax  - 0.2;
+
+      /* UpdatePowerDerate() is no longer called here either -- see
+         tmrTemperatureDerivedLogic. Power will still be correctly
+         derated for as long as gPackTempMax remains above the
+         derate-start threshold, and will ramp back up smoothly once
+         temperature has genuinely dropped, because
+         tmrTemperatureDerivedLogic reads gPackTempMax fresh every
+         100ms regardless of which branch of this function last ran. */
+
+      if (gBrickTempMax <= 25.0)
+      {
+        gBrickTempMax = 25.0;
+        gPackTempMax = 25.0;
+        gPackTempMin = 23.0;
+        gDissipation = 2.0;
+        gFlowRequest = 5.0;
+        gAnomalyState = 0;
+        write("[Battery_ECU] ANOMALY CLEARED: returned to normal state.");
+      }
+    }
+  }
+}
+
+/* ============================================================
+   Periodic send: ID332 BattBrickMinMax (mux=0 temperature branch)
+   factor=0.5, offset=-40
+   ============================================================ */
+on timer tmrBrickMinMax
+{
+  long r;
+  double noise;
+
+  setTimer(tmrBrickMinMax, 200);
+
+  if (IsHardCutoffActive() == 0 && gAnomalyState == 0)
+  {
+    /* Small sensor-like noise only -- the large-scale trend (toward either
+       the 25C default baseline or a scenario's ambient temperature) is
+       owned by tmrPassiveThermal. Using RandomWalkBounded's hard [15,35]
+       clamp here would fight the passive model whenever
+       Anomaly::AmbientTemperature is set outside that range (e.g. -10C
+       cold scenario, 50C hot-passive scenario), preventing the
+       temperature from ever reaching the intended target. */
+    r = NextRand999();
+    noise = ((double)(r % 61) - 30.0) / 1000.0;
+    gBrickTempMax = gBrickTempMax + noise;
+  }
+
+  msgBrickMinMax.BattBrickMultiplexer332 = 0;
+  msgBrickMinMax.BattBrickTempMax332 = PhysToRaw(gBrickTempMax, 0.5, -40);
+  output(msgBrickMinMax);
+}
+
+/* ============================================================
+   Periodic send: ID312 BMSthermal (battery->thermal interface, core link)
+   BMSmaxPackTemperature/BMSminPackTemperature: factor=0.25, offset=-25
+   BMSdissipation312: factor=0.02, offset=0
+   BMSflowRequest312: factor=0.3, offset=0
+   ============================================================ */
+on timer tmrBMSthermal
+{
+  long r;
+  double noise;
+  double tempDeviation;
+
+  setTimer(tmrBMSthermal, 1000);
+
+  if (IsHardCutoffActive() == 0 && gAnomalyState == 0)
+  {
+    /* Temperature: small noise only, same reasoning as tmrBrickMinMax --
+       the trend toward baseline/ambient is owned by tmrPassiveThermal. */
+    r = NextRand999();
+    noise = ((double)(r % 41) - 20.0) / 1000.0;
+    gPackTempMax = gPackTempMax + noise;
+
+    r = NextRand999();
+    noise = ((double)(r % 41) - 20.0) / 1000.0;
+    gPackTempMin = gPackTempMin + noise;
+
+    /* Dissipation/flow-request: derived from how far the pack currently
+       deviates from ambient, using the ABSOLUTE VALUE of the deviation.
+       Rationale: the original signed-difference formula implicitly assumed
+       "hotter than ambient -> needs more cooling", which only holds for
+       hot scenarios. In a cold-passive scenario (gAmbientTemp e.g. -10C),
+       gPackTempMax briefly sitting well ABOVE the new ambient target
+       (before it has cooled down) produced a large positive difference
+       that this formula misread as "needs a lot of cooling flow",
+       producing physically nonsensical values (observed: flow request
+       reaching ~74 LPM, blowing through the 30 LPM DBC range and
+       triggering ThermalCtrl_ECU's timeout warning). Using |deviation|
+       instead treats "far from ambient in either direction" as elevated
+       thermal-management activity (a stand-in for either active cooling
+       or active heating -- this simulation only models a single "flow"
+       channel and does not yet distinguish the two, see project ToDo). */
+    r = NextRand999();
+    noise = ((double)(r % 21) - 10.0) / 100.0;
+    tempDeviation = gPackTempMax - gAmbientTemp;
+    if (tempDeviation < 0) tempDeviation = -tempDeviation;
+    gDissipation = 2.0 + tempDeviation * 0.15 + noise;
+    if (gDissipation < 0.2) gDissipation = 0.2;
+    if (gDissipation > 20.0) gDissipation = 20.0;
+
+    r = NextRand999();
+    noise = ((double)(r % 21) - 10.0) / 50.0;
+    gFlowRequest = 5.0 + tempDeviation * 0.5 + noise;
+    if (gFlowRequest < 0.5) gFlowRequest = 0.5;
+    if (gFlowRequest > 30.0) gFlowRequest = 30.0;
+  }
+
+  /* DEBUG PROBE (paired with ThermalCtrl_ECU.can's matching receive-side
+     probe on "on message ID312BMSthermal" -- added together to jointly
+     investigate the long-standing, never-root-caused anomaly described
+     in ThermalCtrl_ECU.can's file header: spurious VCFRONT_coolantFlow-
+     BatActual/packTempMax values appearing downstream). Logs the
+     PHYSICAL (pre-conversion) values gPackTempMax/gFlowRequest hold at
+     the exact moment they are about to be packed and sent -- if these
+     are already outside their own designed clamped ranges here (temp
+     should track a plausible ambient-driven trajectory, gFlowRequest is
+     supposed to be clamped to [0,30] a few lines above this point), the
+     bug is in THIS node's own gPackTempMax/gFlowRequest computation,
+     upstream of PhysToRaw() entirely. If these look normal here but
+     ThermalCtrl_ECU's paired probe shows a bad value on receipt, the
+     bug is specifically in the PhysToRaw() conversion or the raw-value
+     bit-packing/transmission step in between the two probes. */
+  if (kEnableID312DebugProbes == 1)
+  {
+    write("[Battery_ECU][DEBUG PROBE] about to send on ID312BMSthermal: "
+          "physical gPackTempMax=%.3f C (expected plausible range, see "
+          "kTempHardCutoff=65/kTempPowerDerateFullCold=-10 as rough bounds), "
+          "physical gFlowRequest=%.3f LPM (expected clamped to [0,30] by "
+          "this point)", gPackTempMax, gFlowRequest);
+  }
+
+  msgBMSthermal.BMSmaxPackTemperature = PhysToRaw(gPackTempMax, 0.25, -25);
+  msgBMSthermal.BMSminPackTemperature = PhysToRaw(gPackTempMin, 0.25, -25);
+  msgBMSthermal.BMSdissipation312 = PhysToRaw(gDissipation, 0.02, 0);
+  msgBMSthermal.BMSflowRequest312 = PhysToRaw(gFlowRequest, 0.3, 0);
+
+  /* SafetyMonitor Rule 4 (communication timeout) validation support --
+     Anomaly::SuppressBMSthermal (System Variable, int, default 0) lets
+     SafetyMonitor_FaultInjectionTest.can simulate this message going
+     missing from the bus, WITHOUT touching any of the signal computation
+     above (gPackTempMax/gFlowRequest/etc. all keep evolving normally --
+     only this final output() call is skipped), so the simulated
+     "communication loss" is realistic (the data still exists internally,
+     it just never reaches the bus) rather than also freezing this node's
+     internal state, which a real communication failure would not do.
+     Defaults to 0 (send normally) -- has NO effect unless a test module
+     explicitly sets it to 1. */
+  if (@sysvar::Anomaly::SuppressBMSthermal == 0)
+  {
+    output(msgBMSthermal);
+  }
+}
+
+/* ============================================================
+   Periodic send: ID252 BMS_powerAvailable (battery->drive/thermal power interface)
+   BMS_maxDischargePower: factor=0.013, offset=0
+   BMS_maxRegenPower: factor=0.01, offset=0
+   BMS_hvacPowerBudget: factor=0.02, offset=0
+   ============================================================ */
+on timer tmrPowerAvailable
+{
+  setTimer(tmrPowerAvailable, 100);
+
+  /* gMaxDischargePower is now updated by UpdatePowerDerate(), called from
+     tmrAnomalyStep (active path) and tmrPassiveThermal (passive path) --
+     this timer's job is purely to transmit the message at its own 100ms
+     period, not to modify the value. gMaxRegenPower has no temperature
+     coupling in this simulation yet, so it keeps its own independent
+     random walk. */
+  if (IsHardCutoffActive() == 0 && gAnomalyState == 0)
+  {
+    gMaxRegenPower = RandomWalkBounded(gMaxRegenPower, 1.0, 50.0, 70.0);
+  }
+
+  msgPowerAvailable.BMS_maxDischargePower = PhysToRaw(gMaxDischargePower, 0.013, 0);
+  msgPowerAvailable.BMS_maxRegenPower = PhysToRaw(gMaxRegenPower, 0.01, 0);
+  msgPowerAvailable.BMS_hvacPowerBudget = PhysToRaw(8.0, 0.02, 0);
+  msgPowerAvailable.BMS_notEnoughPowerForHeatPump = (gAnomalyState == 3) ? 1 : 0;
+  output(msgPowerAvailable);
+}
+
+/* ============================================================
+   NOTE: BMS_status (BMS_state/BMS_contactorState/BMS_hvState) is now
+   assigned and output()'d from inside tmrTemperatureDerivedLogic,
+   immediately after AdvanceHardCutoff(), rather than from a separate
+   tmrBMSstatus timer -- see the rationale comment there. This eliminates
+   the cross-timer firing-order ambiguity that produced a confirmed
+   300ms OPENING duration instead of the intended 200ms.
+   ============================================================ */
+
+/* ============================================================
+   Periodic send: ID1D6 DI_limits (battery-side limit reason flags)
+   (all boolean flags, no factor/offset conversion needed)
+   ============================================================ */
+on timer tmrDIlimits
+{
+  setTimer(tmrDIlimits, 200);
+
+  msgDIlimits.DI_limitDischargePower = (gAnomalyState == 3) ? 1 : 0;
+  msgDIlimits.DI_limitIBat = 0;
+  msgDIlimits.DI_limitVBatHigh = 0;
+  output(msgDIlimits);
+}
+
+/* ============================================================
+   UDS diagnostics gateway support (Step 8 extension for the 0x22
+   ReadDataByIdentifier service): passively caches the latest values of
+   two OTHER nodes' signals, purely by overhearing their normal bus
+   traffic. These are the FIRST "on message" listeners in this file for
+   messages Battery_ECU does not itself transmit (ID241VCFRONT_coolant
+   is sent by ThermalCtrl_ECU, ID108DIR_torque by DriveInverter_ECU;
+   the contactor-OPEN freeze logic that ALSO listens to Battery_ECU's
+   own msgBMSstatus lives in ThermalCtrl_ECU.can and DriveInverter_ECU.can
+   instead, not here -- so this is new listening behavior for this
+   specific file, not a reuse of an existing listener). See the design
+   note at kDidThermalCoolantFlow's declaration for why this "overheard,
+   may be up to one signal period stale" approach was chosen over an
+   active cross-node request/response relay.
+   ============================================================ */
+/* KNOWN ISSUE (logged, not resolved -- see investigation below):
+   Real-run testing via UDS_DiagnosticsTest.can's 0x22 DID checkpoint for
+   this cached value (kDidThermalCoolantFlow) observed
+   gCachedCoolantFlowBatActual reaching 158.0-159.0 LPM, though
+   ThermalCtrl_ECU.can's OWN gFlowActual is mathematically bounded and its
+   own write() log lines in the same timeframe showed a plausible ~5 LPM
+   value. Investigated: DBC factor/bit-width for both
+   VCFRONT_coolantFlowBatActual (0.1, 9-bit) and BMSflowRequest312 (0.3,
+   7-bit) confirmed correct against the DBC and against this file's
+   PhysToRaw() call; ThermalCtrl_ECU.can's tmrCoolant first-order-approach
+   arithmetic hand-simulated step-by-step and cannot mathematically reach
+   158 from any legitimate gFlowTarget (which is itself clamped <=30.0);
+   this listener's own "this.VCFRONT_coolantFlowBatActual" read uses the
+   same verified-safe pattern already used elsewhere in this project
+   (e.g. ThermalCtrl_ECU.can's own "this.BMSflowRequest312" read). No
+   definitive root cause was isolated. This closely resembles this
+   project's OTHER unresolved anomaly (see ThermalCtrl_ECU.can's own file
+   header: a spurious "packTempMax=198/199/200C" appearing intermittently
+   in write() log lines) -- possibly the same underlying issue, possibly
+   a second, separate one; not distinguished. NOT pursued further for now
+   (decided during Step 8 UDS work) -- flagged here as a known limitation
+   of the 0xF193 DID's returned value rather than treated as resolved.
+   If revisited: a real-time write() probe logging every received value
+   of this specific signal, run across several repeated measurements,
+   would be the next concrete step (not yet done). */
+on message ID241VCFRONT_coolant
+{
+  gCachedCoolantFlowBatActual = this.VCFRONT_coolantFlowBatActual;
+}
+
+on message ID108DIR_torque
+{
+  gCachedTorqueCommand = this.DIR_torqueCommand;
+}
+
+/* ============================================================
+   UDS diagnostics (Step 8 addition): ReadDTCInformation /
+   reportDTCByStatusMask (service 0x19, subfunction 0x02), single-frame
+   only (see UDS_MinimalTest.can's header for the ISO-TP multi-frame
+   simplification note -- the same applies here). Byte-level receive/
+   send pattern (message with a raw numeric ID, .byte(n) access) was
+   validated standalone in UDS_MinimalTest.can before being reused here.
+
+   Unlike UDS_MinimalTest.can (which always returns one hard-coded fake
+   DTC regardless of any real state), THIS handler returns the ACTUAL
+   simulated fault state:
+     - gDtcStored == 0 -> positive response reporting ZERO DTCs (a
+       legitimate, correctly-formed response -- "no fault stored" is not
+       an error condition)
+     - gDtcStored == 1 -> positive response reporting the one stored DTC
+       with its status byte reflecting whether the hard cutoff is
+       CURRENTLY active (gHardCutoffTriggered still 1) or was active but
+       has since been cleared by a simulated power cycle
+       (gHardCutoffTriggered back to 0, gDtcStored still 1 -- see design
+       note at gDtcStored's declaration).
+
+   Freeze Frame data is NOT sent by this handler -- UDS separates "which
+   DTCs exist" (subfunction 0x02, this handler) from "read the Freeze
+   Frame snapshot" (subfunction 0x04, reportDTCSnapshotRecordByDTCNumber,
+   NOT implemented in this minimal step). gFreezeFrame* is stored and
+   available for a future subfunction 0x04 handler -- flagged here as a
+   known, deliberate scope limit, not an oversight. */
+CanTp_ReceptionInd(long handle, byte data[])
+{
+  message 0x7E0 msgDiagRequest;
+  long i;
+  byte serviceId;
+  byte subfunction;
+  byte statusMaskEcho;
+  byte dtcStatusByte;
+  word requestedDid;  // see UNVERIFIED TYPE note at kDidBatteryPackTemp's declaration
+
+  msgDiagRequest.dlc = elcount(data);
+  for (i = 0; i < elcount(data) && i < 8; i = i + 1)
+  {
+    msgDiagRequest.byte(i) = data[i];
+  }
+
+  if (msgDiagRequest.dlc < 1)
+  {
+    return;  // too short to even contain a service ID, ignore silently
+              // (no negative-response frames implemented in this minimal
+              // scope -- see project ToDo)
+  }
+
+  serviceId = msgDiagRequest.byte(0);
+
+  /* ---- ClearDiagnosticInformation (0x14) branch ---- */
+  if (serviceId == kUdsServiceClearDiagnosticInformation)
+  {
+    /* Real UDS ClearDiagnosticInformation requires a 3-byte groupOfDTC
+       parameter (dlc >= 4: service byte + 3 groupOfDTC bytes) -- checked
+       for protocol realism (a request missing it is malformed and
+       ignored) but the actual groupOfDTC VALUE is not inspected, per the
+       design note at this service's constant declarations above (this
+       simulation only ever has one possible DTC, so there is nothing to
+       select between). */
+    if (msgDiagRequest.dlc < 4)
+    {
+      write("[Battery_ECU] UDS ClearDiagnosticInformation request received "
+            "but dlc=%d is too short for a valid groupOfDTC parameter.", msgDiagRequest.dlc);
+      SendNegativeResponse(serviceId, 0x13); // incorrectLengthOrInvalidFormat
+      return;
+    }
+
+    gDtcStored = 0;
+    gFreezeFramePackTemp = 0.0;
+    gFreezeFrameMaxDischargePower = 0.0;
+    gFreezeFrameContactorState = 0;
+    gFreezeFrameTimeSeconds = 0.0;
+
+    msgDiagResponse.dlc = 1;
+    msgDiagResponse.byte(0) = kUdsServiceClearDiagnosticInfoPositiveResponse;
+    SendDiagResponseViaCanTp();
+
+    write("[Battery_ECU] UDS ClearDiagnosticInformation request received -- "
+          "DTC and Freeze Frame cleared. Subsequent ReadDTCInformation "
+          "requests will report zero DTCs until/unless a new hard cutoff "
+          "occurs.");
+    return;
+  }
+
+  /* ---- ReadDataByIdentifier (0x22) branch (Step 8 extension) ----
+     Request format: byte0=0x22, byte1-2=DID (big-endian, per UDS
+     convention -- byte1 is the DID's high byte). Response format:
+     byte0=0x62, byte1-2=DID echoed back, byte3+=the data value.
+     Each floating-point DID's value is sent as a 4-byte SCALED INTEGER
+     (physical value * 100, 0.01 precision per LSB -- see
+     SetResponseFloatBytes()'s header note for why: an IEEE-754 raw-float
+     encoding was tried first and confirmed NOT to compile in this CAPL
+     environment, since it required a pointer-cast bit-reinterpretation
+     CAPL does not support; the scaled-integer approach uses ordinary
+     arithmetic instead). A reader must divide the received 4-byte signed
+     integer by 100 to recover the physical value. Well within the
+     single-frame 7-data-byte budget for every DID here: 1 service echo +
+     2 DID + 4 value bytes = 7 bytes exactly. BMS_contactorState (0xF192)
+     is the one exception -- it is an enum (int), sent as a single 1-byte
+     raw value (no scale factor -- a fractional contactor state has no
+     meaning). */
+  if (serviceId == kUdsServiceReadDataByIdentifier)
+  {
+    if (msgDiagRequest.dlc < 3)
+    {
+      write("[Battery_ECU] UDS ReadDataByIdentifier request received but "
+            "dlc=%d is too short for a DID.", msgDiagRequest.dlc);
+      SendNegativeResponse(serviceId, 0x13); // incorrectLengthOrInvalidFormat
+      return;
+    }
+
+    requestedDid = (msgDiagRequest.byte(1) * 256) + msgDiagRequest.byte(2);
+
+    if (requestedDid == kDidBatteryPackTemp)
+    {
+      msgDiagResponse.dlc = 7;
+      msgDiagResponse.byte(0) = kUdsServiceReadDataByIdPositiveResponse;
+      msgDiagResponse.byte(1) = msgDiagRequest.byte(1);
+      msgDiagResponse.byte(2) = msgDiagRequest.byte(2);
+      SetResponseFloatBytes(3, gPackTempMax);
+      SendDiagResponseViaCanTp();
+      write("[Battery_ECU] UDS ReadDataByIdentifier: DID 0x%.4X "
+            "(BatteryPackTemp) = %.1fC", requestedDid, gPackTempMax);
+    }
+    else if (requestedDid == kDidBatteryMaxDischargePower)
+    {
+      msgDiagResponse.dlc = 7;
+      msgDiagResponse.byte(0) = kUdsServiceReadDataByIdPositiveResponse;
+      msgDiagResponse.byte(1) = msgDiagRequest.byte(1);
+      msgDiagResponse.byte(2) = msgDiagRequest.byte(2);
+      SetResponseFloatBytes(3, gMaxDischargePower);
+      SendDiagResponseViaCanTp();
+      write("[Battery_ECU] UDS ReadDataByIdentifier: DID 0x%.4X "
+            "(BatteryMaxDischargePower) = %.1fkW", requestedDid, gMaxDischargePower);
+    }
+    else if (requestedDid == kDidBatteryContactorState)
+    {
+      msgDiagResponse.dlc = 4;
+      msgDiagResponse.byte(0) = kUdsServiceReadDataByIdPositiveResponse;
+      msgDiagResponse.byte(1) = msgDiagRequest.byte(1);
+      msgDiagResponse.byte(2) = msgDiagRequest.byte(2);
+      /* NOTE: this is the first place in this file that READS a signal
+         back out of one of this node's own message objects (every prior
+         msgBMSstatus.BMS_contactorState reference elsewhere in this
+         file WRITES to it -- see tmrBMSstatus above). This should be
+         ordinary variable access (CAPL message objects hold their
+         current field values in memory, readable at any time, not just
+         write-only), but is called out since it hasn't been done this
+         direction before in this project. */
+      msgDiagResponse.byte(3) = msgBMSstatus.BMS_contactorState;
+      SendDiagResponseViaCanTp();
+      write("[Battery_ECU] UDS ReadDataByIdentifier: DID 0x%.4X "
+            "(BatteryContactorState) = %d", requestedDid,
+            msgBMSstatus.BMS_contactorState);
+    }
+    else if (requestedDid == kDidThermalCoolantFlow)
+    {
+      msgDiagResponse.dlc = 7;
+      msgDiagResponse.byte(0) = kUdsServiceReadDataByIdPositiveResponse;
+      msgDiagResponse.byte(1) = msgDiagRequest.byte(1);
+      msgDiagResponse.byte(2) = msgDiagRequest.byte(2);
+      SetResponseFloatBytes(3, gCachedCoolantFlowBatActual);
+      SendDiagResponseViaCanTp();
+      write("[Battery_ECU] UDS ReadDataByIdentifier: DID 0x%.4X "
+            "(ThermalCoolantFlow, cross-node/cached) = %.1fLPM", requestedDid,
+            gCachedCoolantFlowBatActual);
+    }
+    else if (requestedDid == kDidDriveTorqueCommand)
+    {
+      msgDiagResponse.dlc = 7;
+      msgDiagResponse.byte(0) = kUdsServiceReadDataByIdPositiveResponse;
+      msgDiagResponse.byte(1) = msgDiagRequest.byte(1);
+      msgDiagResponse.byte(2) = msgDiagRequest.byte(2);
+      SetResponseFloatBytes(3, gCachedTorqueCommand);
+      SendDiagResponseViaCanTp();
+      write("[Battery_ECU] UDS ReadDataByIdentifier: DID 0x%.4X "
+            "(DriveTorqueCommand, cross-node/cached) = %.1fNm", requestedDid,
+            gCachedTorqueCommand);
+    }
+    else
+    {
+      write("[Battery_ECU] UDS ReadDataByIdentifier request received for "
+            "unrecognized DID 0x%.4X.", requestedDid);
+      SendNegativeResponse(serviceId, 0x31); // requestOutOfRange
+    }
+    return;
+  }
+
+  /* ---- ReadDTCInformation (0x19) branch: subfunction 0x02
+     (reportDTCByStatusMask) unchanged from before 0x14/0x22 were added;
+     subfunction 0x04 (reportDTCSnapshotRecordByDTCNumber, Step 8
+     extension) is new -- see kUdsSubfunctionReportDTCSnapshotRecordByDTCNumber's
+     declaration for why the DTC-number and record-number request
+     parameters are not actually inspected (same simplification already
+     applied to 0x14's groupOfDTC). ---- */
+  /* REORDERED (fixed while adding negative-response support): the
+     serviceId check below only needs byte(0), which has already been
+     read regardless of dlc -- checking it BEFORE the dlc<2 check (the
+     original order) meant a short frame carrying a completely
+     unrecognized service ID would be silently dropped by the dlc check
+     before ever reaching the "is this even 0x19" check, permanently
+     losing the serviceNotSupported case for that scenario. Checking
+     serviceId first fixes this. */
+  if (serviceId != kUdsServiceReadDTCInformation)
+  {
+    write("[Battery_ECU] UDS request received for unrecognized service "
+          "0x%.2X.", serviceId);
+    SendNegativeResponse(serviceId, 0x11); // serviceNotSupported
+    return;
+  }
+
+  if (msgDiagRequest.dlc < 2)
+  {
+    write("[Battery_ECU] UDS ReadDTCInformation request received but dlc=%d "
+          "is too short to contain a subfunction byte.", msgDiagRequest.dlc);
+    SendNegativeResponse(serviceId, 0x13); // incorrectLengthOrInvalidFormat
+    return;
+  }
+
+  subfunction = msgDiagRequest.byte(1);
+
+  if (subfunction == kUdsSubfunctionReportDTCSnapshotRecordByDTCNumber)
+  {
+    /* Real request also carries a DTC number (3 bytes) + a snapshot
+       record number (1 byte) after the subfunction byte -- per the
+       simplification noted above, dlc is checked for protocol realism
+       (a request missing these is malformed) but their VALUES are not
+       compared against anything. */
+    if (msgDiagRequest.dlc < 6)
+    {
+      write("[Battery_ECU] UDS ReadDTCInformation (subfunction 0x04) request "
+            "received but dlc=%d is too short for DTC number + record "
+            "number parameters.", msgDiagRequest.dlc);
+      SendNegativeResponse(serviceId, 0x13); // incorrectLengthOrInvalidFormat
+      return;
+    }
+
+    if (gDtcStored == 0)
+    {
+      /* No DTC/Freeze Frame exists yet -- per UDS convention, this is
+         reported as a positive response with the DTC number field
+         zeroed and a statusOfDTC byte, but with NO snapshot data
+         records following, rather than a negative response (the
+         request itself is valid, there just isn't anything to snapshot
+         yet). Mirrors the same "0 DTCs is not an error" precedent
+         already established for subfunction 0x02 above. */
+      msgDiagResponse.dlc = 5;
+      msgDiagResponse.byte(0) = kUdsServiceReadDTCInfoPositiveResponse;
+      msgDiagResponse.byte(1) = kUdsSubfunctionReportDTCSnapshotRecordByDTCNumber;
+      msgDiagResponse.byte(2) = 0x00;
+      msgDiagResponse.byte(3) = 0x00;
+      msgDiagResponse.byte(4) = 0x00;
+      SendDiagResponseViaCanTp();
+
+      write("[Battery_ECU] UDS ReadDTCInformation (subfunction 0x04) request "
+            "received -- no DTC/Freeze Frame stored, reporting empty.");
+    }
+    else
+    {
+      /* Freeze Frame payload does NOT fit in one remaining frame
+         alongside the DTC number + statusOfDTC + snapshot record number
+         + all 4 signal values at full float precision (would need
+         3+1+1+1+ 4*4 = 22 bytes, far past the 7-byte single-frame
+         budget this project deliberately stays within -- see
+         UDS_MinimalTest.can's header for the original ISO-TP
+         simplification note). Rather than either (a) implementing real
+         ISO-TP multi-frame transport just for this one response, or
+         (b) silently truncating data the reader would not know was
+         incomplete, this reports only ONE representative value
+         (packTemp, the signal that actually triggered the hard cutoff)
+         at full float precision, explicitly flagged as partial via the
+         Write-window log line's wording -- the REST of the Freeze Frame
+         (maxDischargePower, contactorState, timeSeconds) remains fully
+         available via the existing Write-window log line in the 0x19
+         subfunction 0x02 handler above, just not over this specific
+         diagnostic response frame. Flagged here as a known, deliberate
+         scope limit, not an oversight. */
+      /* Byte budget check: service(1) + subfunction(1) + DTC(3) +
+         packTemp = 5 bytes + packTemp's encoding. A 4-byte IEEE-754
+         float (as used for the 0x22 DIDs above) would make this
+         5+4=9 bytes, EXCEEDING classic CAN's 8-byte single-frame limit
+         -- caught during this feature's own implementation, before
+         being shipped, not left as a known bug. Fixed by encoding
+         packTemp as a 2-byte fixed-point value instead (scale factor
+         0.1C per LSB, signed, matching this project's DBC signals'
+         existing convention of small-integer-with-scale-factor rather
+         than raw float -- see PhysToRaw() elsewhere in this file for
+         the same physical<->raw pattern already used throughout this
+         project's DBC signal encoding, just applied here to a
+         diagnostic response byte instead of a DBC signal). This keeps
+         the DTC number in the response (so the frame is
+         self-describing about which DTC's snapshot this is) while
+         fitting in 5+2=7 bytes total. */
+      msgDiagResponse.dlc = 7;
+      msgDiagResponse.byte(0) = kUdsServiceReadDTCInfoPositiveResponse;
+      msgDiagResponse.byte(1) = kUdsSubfunctionReportDTCSnapshotRecordByDTCNumber;
+      msgDiagResponse.byte(2) = kDtcHighTempHardCutoffByte1;
+      msgDiagResponse.byte(3) = kDtcHighTempHardCutoffByte2;
+      msgDiagResponse.byte(4) = kDtcHighTempHardCutoffByte3;
+      SetResponseFixedPointTemp16(5, gFreezeFramePackTemp);
+      SendDiagResponseViaCanTp();
+
+      write("[Battery_ECU] UDS ReadDTCInformation (subfunction 0x04) request "
+            "received -- reporting PARTIAL Freeze Frame (packTemp=%.1fC only, "
+            "see full snapshot in the subfunction 0x02 log line above: "
+            "maxDischargePower=%.1fkW contactorState=%d t=%.3fs)",
+            gFreezeFramePackTemp, gFreezeFrameMaxDischargePower,
+            gFreezeFrameContactorState, gFreezeFrameTimeSeconds);
+    }
+    return;
+  }
+
+  if (subfunction != kUdsSubfunctionReportDTCByStatusMask)
+  {
+    write("[Battery_ECU] UDS ReadDTCInformation request received for "
+          "unrecognized subfunction 0x%.2X.", subfunction);
+    SendNegativeResponse(serviceId, 0x12); // subFunctionNotSupported
+    return;
+  }
+
+  if (msgDiagRequest.dlc >= 3)
+  {
+    statusMaskEcho = msgDiagRequest.byte(2);
+  }
+  else
+  {
+    statusMaskEcho = 0xFF;
+  }
+
+  if (gDtcStored == 0)
+  {
+    /* No DTC stored: positive response with zero DTC records -- per UDS
+       convention this is service echo + subfunction + statusMask only,
+       a valid 3-byte positive response. */
+    msgDiagResponse.dlc = 3;
+    msgDiagResponse.byte(0) = kUdsServiceReadDTCInfoPositiveResponse;
+    msgDiagResponse.byte(1) = kUdsSubfunctionReportDTCByStatusMask;
+    msgDiagResponse.byte(2) = statusMaskEcho;
+    SendDiagResponseViaCanTp();
+
+    write("[Battery_ECU] UDS ReadDTCInformation request received -- no DTC "
+          "stored (no hard cutoff has occurred), reporting zero DTCs.");
+  }
+  else
+  {
+    if (gHardCutoffTriggered == 1)
+    {
+      dtcStatusByte = kDtcStatusActiveAndStored;
+    }
+    else
+    {
+      dtcStatusByte = kDtcStatusStoredNotActive;
+    }
+
+    msgDiagResponse.dlc = 7;
+    msgDiagResponse.byte(0) = kUdsServiceReadDTCInfoPositiveResponse;
+    msgDiagResponse.byte(1) = kUdsSubfunctionReportDTCByStatusMask;
+    msgDiagResponse.byte(2) = statusMaskEcho;
+    msgDiagResponse.byte(3) = kDtcHighTempHardCutoffByte1;
+    msgDiagResponse.byte(4) = kDtcHighTempHardCutoffByte2;
+    msgDiagResponse.byte(5) = kDtcHighTempHardCutoffByte3;
+    msgDiagResponse.byte(6) = dtcStatusByte;
+    SendDiagResponseViaCanTp();
+
+    write("[Battery_ECU] UDS ReadDTCInformation request received -- reporting "
+          "stored DTC %.2X%.2X%.2X status=0x%.2X (Freeze Frame: packTemp=%.1fC "
+          "maxDischargePower=%.1fkW contactorState=%d t=%.3fs)",
+          kDtcHighTempHardCutoffByte1, kDtcHighTempHardCutoffByte2,
+          kDtcHighTempHardCutoffByte3, dtcStatusByte,
+          gFreezeFramePackTemp, gFreezeFrameMaxDischargePower,
+          gFreezeFrameContactorState, gFreezeFrameTimeSeconds);
+  }
+}
+
+
+/*============================================================================
+  System Variables to be created (Environment > System Variables):
+
+  Namespace: Anomaly
+    TriggerCellTempRise   : Integer, 0~1,   init 0     (active-fault trigger)
+    CellTempRiseRate      : Float,   0~5,   init 0.5   (active-fault rise rate, C/s)
+    CellTempTargetMax     : Float,   25~90, init 65.0  (active-fault target, C)
+    AmbientTemperature    : Float,   -20~70,init 25.0  (passive ambient baseline, C
+                                              -- Maximum raised from 50 to 70 in this
+                                              revision so a passive-hot scenario can
+                                              actually reach the 65C hard-cutoff
+                                              threshold, not just the 60C soft-limit
+                                              ceiling. NOTE: 70C is not a realistic
+                                              real-world ambient air temperature --
+                                              this variable is a simplified thermal-
+                                              model test-drive parameter used to
+                                              exercise the protection logic's
+                                              boundaries in simulation, not a claim
+                                              about real environmental conditions.
+                                              See project design notes.)
+    RequestPowerCycle     : Integer, 0~1,   init 0     (Phase 5 addition -- set to 1
+                                              to trigger SimulatePowerCycle(), which
+                                              resets ALL Battery_ECU state including
+                                              the latched hard-cutoff flags. Cleared
+                                              back to 0 automatically by Battery_ECU
+                                              once processed. See design note at
+                                              gHardCutoffTriggered's declaration for
+                                              why this is a deliberate test
+                                              convenience, not a contradiction of the
+                                              "hard cutoff is one-way" design.)
+
+  Design note: a hard cutoff is intentionally reachable via EITHER the
+  active-fault path (TriggerCellTempRise) OR the passive path
+  (AmbientTemperature), matching the same source-agnostic design already
+  used for the power derate logic -- a real BMS's protection logic does
+  not care whether excess heat came from an internal fault or the
+  environment. Undertemperature (cold ambient) intentionally does NOT
+  trigger a hard cutoff -- only the power-derate soft limit applies to
+  cold conditions, since opening the contactor does not help a cold-pack
+  problem and would needlessly strand the vehicle.
+============================================================================*/

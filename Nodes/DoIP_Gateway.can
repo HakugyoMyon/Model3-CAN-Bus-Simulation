@@ -1,0 +1,364 @@
+/*@!Encoding:936*/
+/*
+ * DoIP_Gateway.can  --  C1 stage draft, v3b, NOT yet compiled/verified
+ *
+ * CHANGE FROM v3: v3 (gECU="GW", no Diagnostic Description attached at
+ * all) failed with a specific, informative error instead of silence:
+ *   "[Node initialization] The handle is not assigned to a diagnostics
+ *   object. No ECU named GW found!"
+ * This shows diagInitEcuSimulation() requires a matching, already-
+ * registered ECU identity to succeed -- it does NOT work purely
+ * standalone with an arbitrary string. It is still unverified whether
+ * that identity must come from a CANoe-UI Diagnostic Description, or
+ * could come from elsewhere -- v3b tests the most direct next
+ * hypothesis: re-attach BasicDiagnosticsEcu_1 (Simulation by checked
+ * again, same as during the v2 test), and match gECU to its exact
+ * qualifier string, then see whether DoIP_DataInd (the low-level
+ * callback) fires -- which v2 never tested correctly, because v2 used
+ * gECU="BasicDiagnosticsEcu" (the C0-era qualifier, not
+ * "BasicDiagnosticsEcu_1", so the identity may never have matched
+ * correctly even when a Diagnostic Description was attached).
+ *
+ * All other logic (hardcoded protocol parameters, address table,
+ * CanTp connection setup) is otherwise unchanged from v3.
+ */
+
+variables
+{
+  const dword cDoIP = 0;
+  const dword cTxId = 1;
+  const dword cRxId = 2;
+  const dword cCanTPHandle = 3;
+
+  // Mirrors GWsim.can's gDoIPAddressTable structure. Row 0 is the
+  // gateway's own (unused) address; row 1 is Battery_ECU.
+  // TODO: 0x21/0x22 for the gateway's own DoIP address is an arbitrary
+  // placeholder, not yet confirmed against any real value -- since no
+  // request is expected to target the gateway itself in this test,
+  // this should not matter for verifying whether DoIP_DataInd fires,
+  // but must be revisited before the gateway's own address is
+  // actually used for anything.
+  //
+  // FIXED (previously reversed): TxId is the ID the GATEWAY SENDS ON
+  // (i.e. the request ID, 0x7E0, since the gateway acts as tester
+  // toward Battery_ECU) and RxId is the ID the GATEWAY RECEIVES ON
+  // (i.e. the response ID, 0x7E8). The original v3 draft had these
+  // swapped, confirmed by CAN Trace showing the gateway transmitting
+  // the "19 02" request on 0x7E8 instead of 0x7E0 -- Battery_ECU only
+  // listens on 0x7E0 for requests, so it never saw the frame.
+  dword gDoIPAddressTable[2][4] =
+        {
+          // DoIP Address, TxId,  RxId,  CanTpHandle (created in preStart)
+          {         0x21,     0,     0, 0}  // gateway's own address, unused
+        , {  0x0203, 0x7E0, 0x7E8, 0}  // Battery_ECU: DoIP addr 0x0203
+                                         // (matches C0's confirmed ECU
+                                         // logical address). TxId=0x7E0
+                                         // (request, gateway sends),
+                                         // RxId=0x7E8 (response, gateway
+                                         // receives) -- confirmed against
+                                         // Battery_ECU.can source
+        };
+
+  // Must exactly match the ECU qualifier of the Diagnostic Description
+  // CORRECTED (v4): "BasicDiagnosticsEcu_1" never actually existed --
+  // confirmed via screenshot of Diagnostics/ISO TP Configuration that
+  // only "BasicDiagnosticsEcu" (no "_1" suffix) exists under Ethernet
+  // Networks > Network1. This mismatch is the confirmed root cause of
+  // the persistent "No ECU named BasicDiagnosticsEcu_1 found!" warning
+  // seen since v3b, which in turn caused diagInitEcuSimulation() to
+  // fail silently, which in turn caused this node's DoIP diagnostic
+  // identity to never be properly established -- explaining both the
+  // "No data socket found" warning (fixed separately via SetBusContext,
+  // see gContextCAN/gContextEth below) AND the newly-observed "Routing
+  // activation denied since address 0x0200 is not registered as
+  // tester!" error. DoIP_ECU_Sim (the stage-C0 node that originally
+  // owned "BasicDiagnosticsEcu") has since been deleted, so this name
+  // is now free to be reused by DoIP_Gateway with no conflict.
+  char gECU[24] = "BasicDiagnosticsEcu";
+  word gTesterAddress = 0;  // remembers which tester to reply to
+
+  // FILTER (added after C2 testing surfaced a real problem, not
+  // theoretical): this gateway's CanTp connection listens on 0x7E8
+  // (Battery_ECU's response ID) to catch responses to requests THIS
+  // gateway forwarded. But CanTp_ReceptionInd fires for ANY frame on
+  // 0x7E8 on the bus, including Battery_ECU's direct responses to a
+  // separate CAN-side tester node (UDS_DiagnosticsTest.can) that has
+  // nothing to do with this gateway -- confirmed in a real C2 run
+  // where UDS_DiagnosticsTest.can was exercised directly on CAN while
+  // this gateway was also active, producing repeated "No data socket
+  // found, cannot send N byte" / CanTp_ErrorInd errors: the gateway
+  // was blindly trying to forward that unrelated traffic to whatever
+  // gTesterAddress happened to be left over from a previous (or no)
+  // DoIP-side request.
+  //
+  // Fix: track which CanTp connection handle THIS gateway most
+  // recently used to forward a request it actually received via
+  // DoIP_DataInd. CanTp_ReceptionInd only forwards if the responding
+  // handle matches -- any other handle's response is traffic this
+  // gateway did not originate and must not act on. Reset to 0 (an
+  // invalid handle value -- CanTpCreateConnection()-issued handles are
+  // never 0 in this project, confirmed by every gDoIPAddressTable
+  // entry's handle being a small positive integer such as 101 in past
+  // runs) once the matching response has been forwarded, so a SECOND,
+  // unrelated frame on the same handle's ID after that point is not
+  // mistakenly treated as still-pending.
+  //
+  // KNOWN LIMITATION (acceptable for this project, not fixed here):
+  // this is a single-slot filter, not a request queue. It assumes at
+  // most ONE gateway-forwarded request is outstanding at a time -- true
+  // for every test node in this project so far (UDS_DiagnosticsTest.can
+  // and EthTester_UdsValidation.can both send one request, wait for its
+  // full response via testWaitForTimeout(), THEN send the next). If a
+  // future scenario ever needs the gateway to have multiple DoIP
+  // requests genuinely in flight to Battery_ECU at once, this
+  // single-variable approach would need to become a proper table keyed
+  // by handle (or by tester address), not a bare overwrite -- not
+  // attempted here since no current test exercises that pattern.
+  long gAwaitingReplyOnHandle = 0;
+
+  // Bus contexts for this gateway node, which is attached to TWO
+  // networks (CAN + Ethernet Network1). Per Vector AN-IND-1-004 v1.6
+  // ("Diagnostics via CANoe Gateways"): when a modeling library
+  // (OSEK_TP.vmodule / DoIP.vmodule) is attached to a node connected to
+  // multiple networks, a SEPARATE INSTANCE of that library is created
+  // per network -- SetBusContext() MUST be called before initializing
+  // or sending through the correct instance, otherwise the call may
+  // silently target the wrong (or an uninitialized default) instance.
+  // This was missing in earlier drafts and is the confirmed root cause
+  // of the "No data socket found, cannot send N byte" warning seen when
+  // DoIP_DataReq was called from CanTp_ReceptionInd without first
+  // switching context back to the Ethernet network.
+  dword gContextCAN;
+  dword gContextEth;
+}
+
+// ---------------------------------------------------------------
+// _Diag_DataRequest: called by CANoe's diagnostic layer when this
+// node's OWN diagnostic identity (gECU="GW") needs to send data.
+// Not expected to be exercised in this test (no request targets the
+// gateway's own address), but included to mirror GWsim.can's
+// structure and avoid an incomplete diagnostic-layer setup.
+// ---------------------------------------------------------------
+_Diag_DataRequest(byte data[], dword count, long furtherSegments)
+{
+  write("DoIP_Gateway: _Diag_DataRequest, %d bytes: %02x ...", count, data[0]);
+  DoIP_DataReq(data, count, gDoIPAddressTable[0][cDoIP], gTesterAddress);
+}
+
+_Diag_SetChannelParameters()
+{
+  // Intentionally empty -- all configuration is done in on preStart,
+  // same as GWsim.can.
+}
+
+// ---------------------------------------------------------------
+// CAN-side callbacks
+// ---------------------------------------------------------------
+CanTp_SendCon(long handle, dword txCount)
+{
+  write("DoIP_Gateway: CanTp_SendCon, %d bytes", txCount);
+}
+
+CanTp_ErrorInd(long handle, long error)
+{
+  write("DoIP_Gateway: CanTp_ErrorInd, error=%d", error);
+  // NOTE: gAwaitingReplyOnHandle is deliberately NOT cleared here. If a
+  // forwarded request errors out instead of getting a clean response,
+  // the filter just stays open for that handle a little longer, until
+  // the next DoIP_DataInd overwrites it -- this can only make the
+  // filter slightly less strict for a brief window, never cause a
+  // false rejection of a legitimate response, so it is not worth the
+  // extra complexity of also handling this callback for the filter's
+  // sake.
+}
+
+CanTp_ReceptionInd(long handle, byte data[])
+{
+  if (handle != gAwaitingReplyOnHandle)
+  {
+    write("DoIP_Gateway: CanTp_ReceptionInd, %d bytes from CAN via handle %d -- "
+          "IGNORED (this gateway is not awaiting a reply on this handle; likely "
+          "a direct CAN-side tester's own traffic on the same ID, not something "
+          "this gateway forwarded).", elcount(data), handle);
+    return;
+  }
+
+  write("DoIP_Gateway: CanTp_ReceptionInd, %d bytes from CAN, about to send with gTesterAddress=0x%X, target DoIP addr=0x%X",
+        elcount(data), gTesterAddress, GatewayGetDoIPAddress(handle)); 
+  SetBusContext(gContextEth);
+  DoIP_DataReq(data, elcount(data), GatewayGetDoIPAddress(handle), gTesterAddress);
+  gAwaitingReplyOnHandle = 0;  // consumed -- a later frame on this handle's ID
+                                 // is not automatically this gateway's business
+                                 // again until another DoIP_DataInd sets it.
+}
+
+// ---------------------------------------------------------------
+// Pre-start: mirrors GWsim.can's structure, but with hardcoded
+// protocol parameters instead of DiagGetCommParameter() calls.
+// This version REQUIRES BasicDiagnosticsEcu_1's "Simulation by:" to
+// be checked and pointing at this node in the CANoe UI, so that
+// diagInitEcuSimulation(gECU) can find a matching registered ECU
+// identity (see file header -- v3 failed here with "No ECU named GW
+// found!" when no Diagnostic Description was attached at all).
+// ---------------------------------------------------------------
+on preStart
+{
+  dword i;
+
+  write("DoIP_Gateway: on preStart, gECU=%s, using hardcoded protocol parameters...", gECU);
+
+  // Network names must match Simulation Setup exactly: "CAN" (CAN
+  // Networks > CAN) and "Network1" (Ethernet Networks > Network1) --
+  // confirmed against the actual Networks tree for this project.
+  gContextCAN = GetBusNameContext("CAN");
+  gContextEth = GetBusNameContext("Network1");
+
+  // CORRECTED (v4b): every DoIP_* initialization call below was
+  // previously made with NO explicit bus context set, meaning it ran
+  // against whatever the default/last-active context happened to be --
+  // not guaranteed to be the DOIP.vmodule instance attached to
+  // Network1. Per AN-IND-1-004 v1.6, "initializing the modeling
+  // library" (not just sending through it) also requires the correct
+  // SetBusContext() first. This is the suspected root cause of
+  // "Routing activation denied since address 0x0200 is not registered
+  // as tester!" -- DoIP_AddTester(0x0200) may have been registering the
+  // tester against the wrong DOIP.vmodule instance (or none at all).
+  SetBusContext(gContextEth);
+
+  diagInitEcuSimulation(gECU);
+
+  // Hardcoded in place of: diagGetCommParameter("DoIP.Protocol")
+  DoIP_SetProtocol(2);
+
+  DoIP_SetVIN("VECTORVEH1CLE0001");  // reusing C0's default VIN value
+
+  for (i = 0; i < elcount(gDoIPAddressTable); ++i)
+  {
+    DoIP_AddECU(gDoIPAddressTable[i][cDoIP]);
+  }
+
+  // Hardcoded in place of: DiagGetCommParameter("DoIP.VEHICLE_LogicalAddress")
+  DoIP_SetVehicleLogicalAddress(0x0203);
+  write("DoIP_Gateway: Vehicle logical address set to 0x0203 (hardcoded)");
+
+  // Hardcoded in place of: DiagGetCommParameter("DoIP.TESTER_LogicalAddress")
+  DoIP_AddTester(0x0200);
+  write("DoIP_Gateway: Tester logical address set to 0x0200 (hardcoded)");
+
+  // Now switch to the CAN side for CanTp connection setup.
+  SetBusContext(gContextCAN);
+  for (i = 1; i < elcount(gDoIPAddressTable); ++i)
+  {
+    long canTpHandle;
+    canTpHandle = CanTpCreateConnection(0);
+    gDoIPAddressTable[i][cCanTPHandle] = canTpHandle;
+    CanTpSetTxIdentifier(canTpHandle, gDoIPAddressTable[i][cTxId]);
+    CanTpSetRxIdentifier(canTpHandle, gDoIPAddressTable[i][cRxId]);
+    CanTpSetSTmin(canTpHandle, 0);
+    CanTpSetBlockSize(canTpHandle, 0);
+  }
+}
+
+// ---------------------------------------------------------------
+// Utility: map a CanTp connection handle back to its DoIP address
+// ---------------------------------------------------------------
+word GatewayGetDoIPAddress(long connHandle)
+{
+  dword i;
+  for (i = 0; i < elcount(gDoIPAddressTable); ++i)
+  {
+    if (gDoIPAddressTable[i][cCanTPHandle] == connHandle)
+    {
+      return gDoIPAddressTable[i][cDoIP];
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------
+// Utility: map a target DoIP address to its CanTp connection handle
+// ---------------------------------------------------------------
+dword GatewayGetCanTpHandle(word wDoIPAddress)
+{
+  dword i;
+  for (i = 0; i < elcount(gDoIPAddressTable); ++i)
+  {
+    if (gDoIPAddressTable[i][cDoIP] == wDoIPAddress)
+    {
+      return gDoIPAddressTable[i][cCanTPHandle];
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------
+// THE MAIN THING BEING TESTED: does this callback fire at all, now
+// that no Diagnostic Description is attached to this node?
+// ---------------------------------------------------------------
+DoIP_DataInd(byte buffer[], dword count, dword address, dword testerAddress)
+{
+  long canTpHandle;
+  dword i;
+  char hexStr[64];
+
+  write("DoIP_Gateway: DoIP_DataInd FIRED! %d bytes, address=0x%X, testerAddress=0x%X",
+        count, address, testerAddress);
+
+  hexStr[0] = 0;
+  for (i = 0; i < count; ++i)
+  {
+    char byteStr[4];
+    snprintf(byteStr, elcount(byteStr), "%02X ", buffer[i]);
+    strncat(hexStr, byteStr, elcount(hexStr));
+  }
+  write("DoIP_Gateway: raw buffer (%d bytes) = %s", count, hexStr);
+
+  if (address != gDoIPAddressTable[0][cDoIP])
+  {
+    gTesterAddress = testerAddress;
+    write("DoIP_Gateway: gTesterAddress SET to 0x%X", gTesterAddress); 
+    canTpHandle = GatewayGetCanTpHandle(address);
+
+    if (canTpHandle != 0)
+    {
+      SetBusContext(gContextCAN);
+      write("DoIP_Gateway: forwarding %d bytes to CAN via handle %d", count, canTpHandle);
+      gAwaitingReplyOnHandle = canTpHandle;
+      CanTpSendData(canTpHandle, buffer, count);
+      return;
+    }
+
+    write("DoIP_Gateway: no CanTp connection found for DoIP address 0x%X", address);
+    return;
+  }
+
+  write("DoIP_Gateway: request addressed to gateway's own address, not handled (no GWdiag.cin equivalent in this draft)");
+}
+
+DoIP_DataCon(dword count)
+{
+  write("DoIP_Gateway: DoIP_DataCon, %d bytes confirmed sent", count);
+}
+
+/*
+ * ============================================================
+ * TODO list for this v3 draft:
+ *
+ * 1. [MAIN TEST] Does DoIP_DataInd fire now? This is the single
+ *    question this version exists to answer. If yes, the no-CDD
+ *    constraint is NOT a hard blocker for this architecture. If no,
+ *    it likely is.
+ *
+ * 2. If it fires: does the forwarded request actually reach
+ *    Battery_ECU on CAN, and does Battery_ECU's response make it back
+ *    to the tester correctly?
+ *
+ * 3. gDoIPAddressTable[0] (the gateway's own address, 0x21) is an
+ *    arbitrary placeholder -- fine for this test since nothing should
+ *    target it, but must be revisited if the gateway needs its own
+ *    addressable identity later.
+ *
+ * 4. Compilation itself is unverified -- expect possible corrections
+ *    needed for function signatures or CAPL syntax details.
+ * ============================================================
+ */

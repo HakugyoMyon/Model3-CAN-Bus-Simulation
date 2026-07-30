@@ -1,0 +1,34 @@
+# ---- Large simulation logs (exceed GitHub's 100MB single-file limit) ----
+# Model3_Scenarios.asc alone is ~107MB. Keep small logs (CAN.asc, Eth.asc
+# under delay_analysis/) tracked -- only exclude by matching this specific
+# large file / the Logs folder pattern below.
+Logs/Model3_Scenarios.asc
+
+# If any other .asc file anywhere in the repo exceeds 100MB in the future,
+# uncomment the line below to exclude ALL .asc files instead of listing
+# them one by one (this would also exclude CAN.asc/Eth.asc under
+# delay_analysis/, so only enable this if you're OK re-adding those two
+# explicitly with `git add -f`):
+# *.asc
+
+# ---- CANoe-generated runtime/cache files (safe to regenerate, not source) ----
+*.vtestreport
+*.vtestreport-shm
+*.vtestreport-wal
+*.dat
+*.log
+
+# ---- Python ----
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# ---- OS junk ----
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# ---- Editor/IDE ----
+.vscode/
+.idea/

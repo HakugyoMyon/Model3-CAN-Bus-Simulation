@@ -1,0 +1,472 @@
+VERSION "Model3_Battery_v1"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: BMS_ECU ThermalCtrl_ECU DriveInverter_ECU Gateway_ECU
+
+
+BO_ 22 ID016DI_bmsRequest: 1 BMS_ECU
+ SG_ DI_bmsOpenContactorsRequest : 4|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_bmsRequestInterfaceVersion : 0|4@1+ (1,0) [0|15] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 306 ID132HVBattAmpVolt: 8 BMS_ECU
+ SG_ ChargeHoursRemaining132 : 48|12@1+ (1,0) [0|4095] "Min"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RawBattCurrent132 : 32|16@1- (-0.05,822) [-1138.35|2138.4] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SmoothBattCurrent132 : 16|16@1- (-0.1,0) [-3276.7|3276.7] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattVoltage132 : 0|16@1+ (0.01,0) [0|655.35] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 522 ID20AHVP_contactorState: 6 BMS_ECU
+ SG_ HVP_fcLinkAllowedToEnergize : 44|2@1+ (1,0) [0|2] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_hvilStatus : 40|4@1+ (1,0) [0|9] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_pyroTestInProgress : 37|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_dcLinkAllowedToEnergize : 36|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packCtrsClosingAllowed : 35|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packCtrsOpenRequested : 34|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packCtrsOpenNowRequested : 33|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packCtrsResetRequestRequired : 32|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packCtrsRequestStatus : 30|2@1+ (1,0) [0|2] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcCtrsClosingAllowed : 29|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcCtrsOpenRequested : 28|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcCtrsOpenNowRequested : 27|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcCtrsResetRequestRequired : 26|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcCtrsRequestStatus : 24|2@1+ (1,0) [0|2] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcContactorSetState : 19|4@1+ (1,0) [0|9] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcContPositiveState : 16|3@1+ (1,0) [0|7] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcContNegativeState : 12|3@1+ (1,0) [0|7] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packContactorSetState : 8|4@1+ (1,0) [0|9] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcContNegativeAuxOpen : 7|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_fcContPositiveAuxOpen : 6|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packContPositiveState : 3|3@1+ (1,0) [0|7] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_packContNegativeState : 0|3@1+ (1,0) [0|7] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 530 ID212BMS_status: 8 BMS_ECU
+ SG_ BMS_smStateRequest : 56|4@1+ (1,0) [0|9] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_chargeRetryCount : 51|3@1+ (1,0) [0|7] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_chgPowerAvailable : 40|11@1+ (0.125,0) [0|255.75] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_okToShipByLand : 38|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_okToShipByAir : 37|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_diLimpRequest : 36|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_state : 32|4@1+ (1,0) [0|10] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_keepWarmRequest : 30|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_chargeRequest : 29|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_isolationResistance : 19|10@1+ (10,0) [0|10000] "kOhm"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_hvState : 16|3@1+ (1,0) [0|6] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_ecuLogUploadRequest : 14|2@1+ (1,0) [0|3] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_uiChargeStatus : 11|3@1+ (1,0) [0|5] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_contactorState : 8|3@1+ (1,0) [0|6] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_pcsPwmEnabled : 7|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_cpMiaOnHvs : 6|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_activeHeatingWorthwhile : 5|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_updateAllowed : 4|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_preconditionAllowed : 3|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_notEnoughPowerForSupport : 2|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_notEnoughPowerForDrive : 1|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_hvacPowerRequest : 0|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 548 ID224PCSDCDCstatus: 8 BMS_ECU
+ SG_ DCDCInitialPrechargeSubState224 : 59|5@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCPrechargeRestartCnt224 : 56|3@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PCS_ecuLogUploadRequest224 : 54|2@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCSupportingFixedLvTarget224 : 53|1@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCPwmEnableLine224 : 52|1@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCDischargeRtyCnt224 : 48|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDC12VSupportRtyCnt224 : 44|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCPrechargeRtyCnt224 : 41|3@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCoutputCurrentMax224 : 29|12@1+ (0.1,0) [0|409.5] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCOutputIsLimited224 : 28|1@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCoutputCurrent224 : 16|12@1+ (0.1,0) [0|409.5] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCFaulted224 : 15|1@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCSubState224 : 10|5@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCstate224 : 6|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCHvBusDischargeStatus224 : 4|2@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDC12VSupportStatus224 : 2|2@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DCDCPrechargeStatus224 : 0|2@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 562 ID232BMS_contactorRequest: 8 BMS_ECU
+ SG_ BMS_fcLinkOkToEnergizeRequest : 32|2@1+ (1,0) [0|2] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_internalHvilSenseV : 16|16@1+ (0.001,0) [0|65.534] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_pcsPwmDisable : 8|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_ensShouldBeActiveForDrive : 7|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_gpoHasCompleted : 6|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_packContactorRequest : 3|3@1+ (1,0) [0|5] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_fcContactorRequest : 0|3@1+ (1,0) [0|5] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 554 ID22AHVP_pcsControl: 4 BMS_ECU
+ SG_ HVP_dcLinkVoltageFiltered : 20|11@1- (1,0) [-550|550] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_pcsDcdcHwEnabled : 19|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_pcsChargeHwEnabled : 18|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_pcsControlRequest : 16|2@1+ (1,0) [0|3] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ HVP_dcLinkVoltageRequest : 0|16@1- (0.1,0) [-550|550] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 594 ID252BMS_powerAvailable: 8 BMS_ECU
+ SG_ BMS_hvacPowerBudget : 50|10@1+ (0.02,0) [0|20.46] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_powerLimitsState : 48|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_notEnoughPowerForHeatPump : 42|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_maxStationaryHeatPower : 32|10@1+ (0.01,0) [0|10.23] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_maxDischargePower : 16|16@1+ (0.013,0) [0|655.35] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_maxRegenPower : 0|16@1+ (0.01,0) [0|655.35] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 658 ID292BMS_SOC: 8 BMS_ECU
+ SG_ BMS_battTempPct : 50|8@1+ (0.4,0) [0|100] "%"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBeginningOfLifeEnergy292 : 40|10@1+ (0.1,0) [0|102.3] "kWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SOCave292 : 30|10@1+ (0.1,0) [0|102.3] "%"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SOCmax292 : 20|10@1+ (0.1,0) [0|102.3] "%"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SOCUI292 : 10|10@1+ (0.1,0) [0|102.3] "%"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SOCmin292 : 0|10@1+ (0.1,0) [0|102.3] "%"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 692 ID2B4PCS_dcdcRailStatus: 5 BMS_ECU
+ SG_ PCS_dcdcLvOutputCurrent : 24|12@1+ (0.1,0) [0|400] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PCS_dcdcHvBusVolt : 10|12@1+ (0.146484,0) [0|599.854] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PCS_dcdcLvBusVolt : 0|10@1+ (0.0390625,0) [0|39.9609] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 722 ID2D2BMSVAlimits: 8 BMS_ECU
+ SG_ MaxDischargeCurrent2D2 : 48|14@1+ (0.128,0) [0|2096.9] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ MaxChargeCurrent2D2 : 32|14@1+ (0.1,0) [0|1638.2] "A"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ MaxVoltage2D2 : 16|16@1+ (0.01,0) [0|430] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ MinVoltage2D2 : 0|16@1+ (0.01,0) [0|430] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 786 ID312BMSthermal: 8 BMS_ECU
+ SG_ BMSnoFlowRequest312 : 63|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSpcsNoFlowRequest312 : 62|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSmaxPackTemperature : 53|9@1+ (0.25,-25) [-25|100] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSminPackTemperature : 44|9@1+ (0.25,-25) [-25|100] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSinletActiveHeatTarget312 : 35|9@1+ (0.25,-25) [-25|100] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSinletPassiveTarget312 : 26|9@1+ (0.25,-25) [-25|100] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSinletActiveCoolTarget312 : 17|9@1+ (0.25,-25) [-25|100] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSflowRequest312 : 10|7@1+ (0.3,0) [0|30] "LPM"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMSdissipation312 : 0|10@1+ (0.02,0) [0|20] "kW"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 818 ID332BattBrickMinMax: 6 BMS_ECU
+ SG_ BattBrickVoltageMinNum332 m1 : 40|7@1+ (1,1) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickModelTMin332 m0 : 40|8@1+ (0.5,-40) [0|0] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickVoltageMaxNum332 m1 : 32|7@1+ (1,1) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickModelTMax332 m0 : 32|8@1+ (0.5,-40) [0|0] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickTempMin332 m0 : 24|8@1+ (0.5,-40) [0|0] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickVoltageMin332 m1 : 16|12@1+ (0.002,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickTempMax332 m0 : 16|8@1+ (0.5,-40) [0|0] "C"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickTempMinNum332 m0 : 8|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickVoltageMax332 m1 : 2|12@1+ (0.002,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickempMaxNum332 m0 : 2|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BattBrickMultiplexer332 M : 0|2@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 850 ID352BMS_energyStatus: 8 BMS_ECU
+ SG_ BMS_fullChargeComplete : 63|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_energyBuffer : 55|8@1+ (0.1,0) [0|25.4] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_energyToChargeComplete : 44|11@1+ (0.1,0) [0|204.6] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_idealEnergyRemaining : 33|11@1+ (0.1,0) [0|204.6] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_expectedEnergyRemaining : 22|11@1+ (0.1,0) [0|204.6] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_nominalEnergyRemaining : 11|11@1+ (0.1,0) [0|204.6] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_nominalFullPackEnergy : 0|11@1+ (0.1,0) [0|204.6] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 914 ID392BMS_packConfig: 8 BMS_ECU
+ SG_ BMS_platformMaxBusVoltage m1 : 24|10@1+ (0.1,375) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_packMass m1 : 16|8@1+ (1,300) [342|469] "kg"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_reservedConfig_0 m0 : 8|5@1+ (1,0) [0|31] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_moduleType m1 : 8|3@1+ (1,0) [0|4] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_packConfigMultiplexer M : 0|8@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 978 ID3D2TotalChargeDischarge: 8 BMS_ECU
+ SG_ TotalChargeKWh3D2 : 32|32@1+ (0.001,0) [0|4294970] "kWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TotalDischargeKWh3D2 : 0|32@1+ (0.001,0) [0|4294970] "kWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1025 ID401BrickVoltages: 8 BMS_ECU
+ SG_ Brick110 m36 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick107 m35 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick104 m34 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick101 m33 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick98 m32 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick95 m31 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick92 m30 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick89 m29 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick86 m28 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick83 m27 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick80 m26 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick77 m25 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick74 m24 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick71 m23 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick68 m22 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick65 m21 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick62 m20 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick59 m19 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick56 m18 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick53 m17 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick50 m16 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick47 m15 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick44 m14 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick41 m13 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick38 m12 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick35 m11 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick32 m10 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick29 m9 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick26 m8 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick23 m7 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick20 m6 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick17 m5 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick14 m4 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick11 m3 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick8 m2 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick5 m1 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick2 m0 : 48|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick109 m36 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick106 m35 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick103 m34 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick100 m33 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick97 m32 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick94 m31 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick91 m30 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick88 m29 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick85 m28 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick82 m27 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick79 m26 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick76 m25 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick73 m24 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick70 m23 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick67 m22 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick64 m21 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick61 m20 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick58 m19 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick55 m18 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick52 m17 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick49 m16 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick46 m15 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick43 m14 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick40 m13 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick37 m12 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick33 m11 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick31 m10 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick28 m9 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick25 m8 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick22 m7 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick19 m6 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick16 m5 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick13 m4 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick10 m3 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick7 m2 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick4 m1 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick1 m0 : 32|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick108 m36 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick105 m35 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick102 m34 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick99 m33 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick96 m32 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick93 m31 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick90 m30 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick87 m29 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick84 m28 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick81 m27 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick78 m26 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick75 m25 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick72 m24 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick69 m23 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick66 m22 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick63 m21 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick60 m20 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick57 m19 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick54 m18 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick51 m17 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick48 m16 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick45 m15 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick42 m14 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick39 m13 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick36 m12 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick34 m11 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick30 m10 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick27 m9 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick24 m8 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick21 m7 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick18 m6 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick15 m5 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick12 m4 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick9 m3 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick6 m2 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick3 m1 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Brick0 m0 : 16|16@1+ (0.0001,0) [0|0] "V"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ StatusFlags : 8|8@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ MultiplexSelector M : 0|8@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1010 ID3F2BMSCounters: 8 BMS_ECU
+ SG_ BMS_kwhChargeTotalModule3 m8 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhChargeTotalModule1 m4 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDcChargeTotalModule1 m5 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDcChargeTotalModule4 m11 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhChargeTotalModule4 m10 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDcChargeTotalModule2 m7 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhChargeTotalModule2 m6 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDcChargeTotalModule3 m9 : 36|28@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDischargeTotalModule3 m8 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhRegenChargeTotal m2 : 8|32@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_acChargerKwhTotal m0 : 8|32@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDischargeTotalModule1 m4 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_dcChargerKwhTotal m1 : 8|32@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDriveDischargeTotal m3 : 8|32@1+ (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhAcChargeTotalModule1 m5 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhAcChargeTotalModule4 m11 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDischargeTotalModule4 m10 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhAcChargeTotalModule2 m7 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhDischargeTotalModule2 m6 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhAcChargeTotalModule3 m9 : 8|28@1- (0.001,0) [0|0] "KWh"  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ BMS_kwhCounter_Id M : 0|4@1+ (1,0) [0|0] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 470 ID1D6DI_limits: 5 BMS_ECU
+ SG_ DI_limithvDcCableTemp : 37|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitRotorTemp : 36|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitposDcBusbarTemp : 35|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitnegDcBusbarTemp : 34|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitdcLinkCapTemp : 33|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitphaseOutLugTemp : 32|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitphaseOutBusBarWeldTemp : 31|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitphaseOutBusbarTemp : 30|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitObstacleDetection : 29|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitClutch : 28|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitStatorFrequency : 27|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitOilPumpFluidTemp : 26|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitShockTorque : 25|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitIGBTJunctTemp : 24|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitGracefulPowerOff : 23|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitDiff : 22|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitVehicleSpeed : 21|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitMotorSpeed : 20|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitVBatHigh : 19|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitVBatLow : 18|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitDcCapTemp : 17|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitIBat : 16|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitBaseSpeed : 15|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitShift : 14|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitTCRegen : 13|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitTCDrive : 12|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitRegenTorque : 11|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitDriveTorque : 10|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitMotorVoltage : 9|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitMotorCurrent : 8|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitRegenPower : 7|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitDischargePower : 6|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitDeltaFluidTemp : 5|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitLimpMode : 4|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitPoleTemp : 3|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitStatorTemp : 2|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitInverterTemp : 1|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_limitPCBTemp : 0|1@1+ (1,0) [0|1] ""  DriveInverter_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+
+
+
+CM_ SG_ 306 ChargeHoursRemaining132 "Charge Time Remaining";
+CM_ SG_ 306 RawBattCurrent132 "HV Raw Current, old offset 1000";
+CM_ SG_ 306 SmoothBattCurrent132 "HV Battery Current";
+CM_ SG_ 306 BattVoltage132 "HV Battery Voltage";
+CM_ SG_ 548 DCDCoutputCurrent224 "DCDC Output Current";
+CM_ SG_ 594 BMS_hvacPowerBudget "BMS Max HVAC Power";
+CM_ SG_ 594 BMS_maxStationaryHeatPower "BMS Max Waste Heat Power";
+CM_ SG_ 594 BMS_maxDischargePower "BMS Max Discharge Power";
+CM_ SG_ 594 BMS_maxRegenPower "BMS Max Regen Power";
+CM_ SG_ 658 BattBeginningOfLifeEnergy292 "HV Battery Original Energy";
+CM_ SG_ 658 SOCave292 "BMS Ave SOC";
+CM_ SG_ 658 SOCmax292 "BMS Max SOC";
+CM_ SG_ 658 SOCmin292 "BMS Min SOC";
+CM_ SG_ 692 PCS_dcdcLvOutputCurrent "DCDC 12v Output Current";
+CM_ SG_ 692 PCS_dcdcHvBusVolt "DCDC HV Voltage";
+CM_ SG_ 692 PCS_dcdcLvBusVolt "DCDC 12v Voltage";
+CM_ SG_ 722 MaxDischargeCurrent2D2 "BMS Max Discharge Current";
+CM_ SG_ 722 MaxChargeCurrent2D2 "BMS Max Charge Current";
+CM_ SG_ 722 MaxVoltage2D2 "BMS Max Voltage";
+CM_ SG_ 722 MinVoltage2D2 "BMS Min Voltage";
+CM_ SG_ 786 BMSmaxPackTemperature "Max Battery Temp";
+CM_ SG_ 786 BMSminPackTemperature "Min Battery Temp";
+CM_ SG_ 786 BMSinletActiveHeatTarget312 "Battery Heat Target";
+CM_ SG_ 786 BMSinletActiveCoolTarget312 "Battery Cool Target";
+CM_ SG_ 786 BMSdissipation312 "Battery Dissipation";
+CM_ SG_ 818 BattBrickTempMin332 "Min Batt Brick Temp";
+CM_ SG_ 818 BattBrickVoltageMin332 "Min Batt Brick V";
+CM_ SG_ 818 BattBrickTempMax332 "Max Batt Brick Temp";
+CM_ SG_ 818 BattBrickVoltageMax332 "Max Batt Brick V";
+CM_ SG_ 850 BMS_fullChargeComplete "Charge Complete";
+CM_ SG_ 850 BMS_energyBuffer "Battery Buffer kWh";
+CM_ SG_ 850 BMS_energyToChargeComplete "Charge Remaining kWh";
+CM_ SG_ 850 BMS_nominalEnergyRemaining "Batt Remaining kWh";
+CM_ SG_ 850 BMS_nominalFullPackEnergy "Batt Full kWh";
+CM_ SG_ 978 TotalChargeKWh3D2 "Lifetime Charge";
+CM_ SG_ 978 TotalDischargeKWh3D2 "Lifetime Discharge";
+BA_DEF_ BO_  "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_  "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 306 10;
+BA_ "GenMsgCycleTime" BO_ 530 100;
+BA_ "GenMsgCycleTime" BO_ 548 100;
+BA_ "GenMsgCycleTime" BO_ 594 100;
+BA_ "GenMsgCycleTime" BO_ 658 100;
+BA_ "GenMsgCycleTime" BO_ 722 100;
+BA_ "GenMsgCycleTime" BO_ 786 1000;
+BA_ "GenMsgCycleTime" BO_ 850 1000;
+BA_ "GenMsgCycleTime" BO_ 978 1000;
+VAL_ 522 HVP_fcLinkAllowedToEnergize 1 "FC_LINK_ENERGY_AC" 2 "FC_LINK_ENERGY_DC" 0 "FC_LINK_ENERGY_NONE" ;
+VAL_ 522 HVP_hvilStatus 2 "CURRENT_SOURCE_FAULT" 3 "INTERNAL_OPEN_FAULT" 8 "NO_12V_SUPPLY" 5 "PENTHOUSE_LID_OPEN_FAULT" 1 "STATUS_OK" 0 "UNKNOWN" 6 "UNKNOWN_LOCATION_OPEN_FAULT" 7 "VEHICLE_NODE_FAULT" 4 "VEHICLE_OPEN_FAULT" 9 "VEHICLE_OR_PENTHOUSE_LID_OPEN_FAULT" ;
+VAL_ 522 HVP_packCtrsRequestStatus 1 "REQUEST_ACTIVE" 2 "REQUEST_COMPLETED" 0 "REQUEST_NOT_ACTIVE" ;
+VAL_ 522 HVP_fcCtrsRequestStatus 1 "REQUEST_ACTIVE" 2 "REQUEST_COMPLETED" 0 "REQUEST_NOT_ACTIVE" ;
+VAL_ 522 HVP_fcContactorSetState 3 "CONTACTOR_SET_STATE_BLOCKED" 5 "CONTACTOR_SET_STATE_CLOSED" 2 "CONTACTOR_SET_STATE_CLOSING" 9 "CONTACTOR_SET_STATE_NEGATIVE_CLOSED" 1 "CONTACTOR_SET_STATE_OPEN" 4 "CONTACTOR_SET_STATE_OPENING" 6 "CONTACTOR_SET_STATE_PARTIAL_WELD" 8 "CONTACTOR_SET_STATE_POSITIVE_CLOSED" 0 "CONTACTOR_SET_STATE_SNA" 7 "CONTACTOR_SET_STATE_WELDED" ;
+VAL_ 522 HVP_fcContPositiveState 3 "CONTACTOR_STATE_BLOCKED" 6 "CONTACTOR_STATE_ECONOMIZED" 1 "CONTACTOR_STATE_OPEN" 5 "CONTACTOR_STATE_OPENING" 2 "CONTACTOR_STATE_PRECHARGE" 4 "CONTACTOR_STATE_PULLED_IN" 0 "CONTACTOR_STATE_SNA" 7 "CONTACTOR_STATE_WELDED" ;
+VAL_ 522 HVP_fcContNegativeState 3 "CONTACTOR_STATE_BLOCKED" 6 "CONTACTOR_STATE_ECONOMIZED" 1 "CONTACTOR_STATE_OPEN" 5 "CONTACTOR_STATE_OPENING" 2 "CONTACTOR_STATE_PRECHARGE" 4 "CONTACTOR_STATE_PULLED_IN" 0 "CONTACTOR_STATE_SNA" 7 "CONTACTOR_STATE_WELDED" ;
+VAL_ 522 HVP_packContactorSetState 3 "CONTACTOR_SET_STATE_BLOCKED" 5 "CONTACTOR_SET_STATE_CLOSED" 2 "CONTACTOR_SET_STATE_CLOSING" 9 "CONTACTOR_SET_STATE_NEGATIVE_CLOSED" 1 "CONTACTOR_SET_STATE_OPEN" 4 "CONTACTOR_SET_STATE_OPENING" 6 "CONTACTOR_SET_STATE_PARTIAL_WELD" 8 "CONTACTOR_SET_STATE_POSITIVE_CLOSED" 0 "CONTACTOR_SET_STATE_SNA" 7 "CONTACTOR_SET_STATE_WELDED" ;
+VAL_ 522 HVP_packContPositiveState 3 "CONTACTOR_STATE_BLOCKED" 6 "CONTACTOR_STATE_ECONOMIZED" 1 "CONTACTOR_STATE_OPEN" 5 "CONTACTOR_STATE_OPENING" 2 "CONTACTOR_STATE_PRECHARGE" 4 "CONTACTOR_STATE_PULLED_IN" 0 "CONTACTOR_STATE_SNA" 7 "CONTACTOR_STATE_WELDED" ;
+VAL_ 522 HVP_packContNegativeState 3 "CONTACTOR_STATE_BLOCKED" 6 "CONTACTOR_STATE_ECONOMIZED" 1 "CONTACTOR_STATE_OPEN" 5 "CONTACTOR_STATE_OPENING" 2 "CONTACTOR_STATE_PRECHARGE" 4 "CONTACTOR_STATE_PULLED_IN" 0 "CONTACTOR_STATE_SNA" 7 "CONTACTOR_STATE_WELDED" ;
+VAL_ 530 BMS_smStateRequest 3 "BMS_CHARGE" 5 "BMS_CLEAR_FAULT" 10 "BMS_DIAG" 1 "BMS_DRIVE" 6 "BMS_FAULT" 4 "BMS_FEIM" 9 "BMS_SNA" 0 "BMS_STANDBY" 2 "BMS_SUPPORT" 8 "BMS_TEST" 7 "BMS_WELD" ;
+VAL_ 530 BMS_chgPowerAvailable 2047 "SNA" ;
+VAL_ 530 BMS_diLimpRequest 0 "LIMP_REQUEST_NONE" 1 "LIMP_REQUEST_WELDED" ;
+VAL_ 530 BMS_state 3 "BMS_CHARGE" 5 "BMS_CLEAR_FAULT" 10 "BMS_DIAG" 1 "BMS_DRIVE" 6 "BMS_FAULT" 4 "BMS_FEIM" 9 "BMS_SNA" 0 "BMS_STANDBY" 2 "BMS_SUPPORT" 8 "BMS_TEST" 7 "BMS_WELD" ;
+VAL_ 530 BMS_isolationResistance 1023 "SNA" ;
+VAL_ 530 BMS_hvState 1 "HV_COMING_UP" 0 "HV_DOWN" 2 "HV_GOING_DOWN" 6 "HV_UP" 4 "HV_UP_FOR_CHARGE" 5 "HV_UP_FOR_DC_CHARGE" 3 "HV_UP_FOR_DRIVE" ;
+VAL_ 530 BMS_ecuLogUploadRequest 1 "REQUEST_PRIORITY_1" 2 "REQUEST_PRIORITY_2" 3 "REQUEST_PRIORITY_3" 0 "REQUEST_PRIORITY_NONE" ;
+VAL_ 530 BMS_uiChargeStatus 2 "BMS_ABOUT_TO_CHARGE" 4 "BMS_CHARGE_COMPLETE" 5 "BMS_CHARGE_STOPPED" 3 "BMS_CHARGING" 0 "BMS_DISCONNECTED" 1 "BMS_NO_POWER" ;
+VAL_ 530 BMS_contactorState 6 "BMS_CTRSET_BLOCKED" 4 "BMS_CTRSET_CLOSED" 3 "BMS_CTRSET_CLOSING" 1 "BMS_CTRSET_OPEN" 2 "BMS_CTRSET_OPENING" 0 "BMS_CTRSET_SNA" 5 "BMS_CTRSET_WELDED" ;
+VAL_ 548 DCDCSubState224 0 "PWR_UP_INIT" 1 "STANDBY" 2 "12V_SUPPORT_ACTIVE" 3 "DIS_HVBUS" 4 "PCHG_FAST_DIS_HVBUS" 5 "PCHG_SLOW_DIS_HVBUS" 6 "PCHG_DWELL_CHARGE" 7 "PCHG_DWELL_WAIT" 8 "PCHG_DI_RECOVERY_WAIT" 9 "PCHG_ACTIVE" 10 "PCHG_FLT_FAST_DIS_HVBUS" 11 "SHUTDOWN" 12 "12V_SUPPORT_FAULTED" 13 "DIS_HVBUS_FAULTED" 14 "PCHG_FAULTED" 15 "CLEAR_FAULTS" 16 "FAULTED" 17 "NUM" ;
+VAL_ 548 DCDCstate224 6 "Error" 5 "Shutdown" 4 "HVactive" 3 "Precharge" 2 "PrechargeStart" 1 "12vChg" 0 "Idle" ;
+VAL_ 562 BMS_fcLinkOkToEnergizeRequest 1 "FC_LINK_ENERGY_AC" 2 "FC_LINK_ENERGY_DC" 0 "FC_LINK_ENERGY_NONE" ;
+VAL_ 562 BMS_internalHvilSenseV 65535 "SNA" ;
+VAL_ 562 BMS_packContactorRequest 1 "SET_REQUEST_CLOSE" 4 "SET_REQUEST_CLOSE_NEGATIVE_ONLY" 5 "SET_REQUEST_CLOSE_POSITIVE_ONLY" 2 "SET_REQUEST_OPEN" 3 "SET_REQUEST_OPEN_IMMEDIATELY" 0 "SET_REQUEST_SNA" ;
+VAL_ 562 BMS_fcContactorRequest 1 "SET_REQUEST_CLOSE" 4 "SET_REQUEST_CLOSE_NEGATIVE_ONLY" 5 "SET_REQUEST_CLOSE_POSITIVE_ONLY" 2 "SET_REQUEST_OPEN" 3 "SET_REQUEST_OPEN_IMMEDIATELY" 0 "SET_REQUEST_SNA" ;
+VAL_ 554 HVP_dcLinkVoltageFiltered 550 "SNA" ;
+VAL_ 554 HVP_pcsControlRequest 3 "DISCHARGE" 2 "PRECHARGE" 0 "SHUTDOWN" 1 "SUPPORT" ;
+VAL_ 594 BMS_powerLimitsState 1 "POWER_CALCULATED_FOR_DRIVE" 0 "POWER_NOT_CALCULATED_FOR_DRIVE" ;
+VAL_ 658 BMS_battTempPct 255 "SNA" ;
+VAL_ 658 BattBeginningOfLifeEnergy292 1023 "SNA" ;
+VAL_ 850 BMS_energyBuffer 255 "SNA" ;
+VAL_ 850 BMS_energyToChargeComplete 2047 "SNA" ;
+VAL_ 850 BMS_idealEnergyRemaining 2047 "SNA" ;
+VAL_ 850 BMS_expectedEnergyRemaining 2047 "SNA" ;
+VAL_ 850 BMS_nominalEnergyRemaining 2047 "SNA" ;
+VAL_ 850 BMS_nominalFullPackEnergy 2047 "SNA" ;
+VAL_ 914 BMS_reservedConfig_0 0 "BMS_CONFIG_0" 1 "BMS_CONFIG_1" 10 "BMS_CONFIG_10" 11 "BMS_CONFIG_11" 12 "BMS_CONFIG_12" 13 "BMS_CONFIG_13" 14 "BMS_CONFIG_14" 15 "BMS_CONFIG_15" 16 "BMS_CONFIG_16" 17 "BMS_CONFIG_17" 18 "BMS_CONFIG_18" 19 "BMS_CONFIG_19" 2 "BMS_CONFIG_2" 20 "BMS_CONFIG_20" 21 "BMS_CONFIG_21" 22 "BMS_CONFIG_22" 23 "BMS_CONFIG_23" 24 "BMS_CONFIG_24" 25 "BMS_CONFIG_25" 26 "BMS_CONFIG_26" 27 "BMS_CONFIG_27" 28 "BMS_CONFIG_28" 29 "BMS_CONFIG_29" 3 "BMS_CONFIG_3" 30 "BMS_CONFIG_30" 31 "BMS_CONFIG_31" 4 "BMS_CONFIG_4" 5 "BMS_CONFIG_5" 6 "BMS_CONFIG_6" 7 "BMS_CONFIG_7" 8 "BMS_CONFIG_8" 9 "BMS_CONFIG_9" ;
+VAL_ 914 BMS_moduleType 0 "UNKNOWN" 1 "E3_NCT" 2 "E1_NCT" 3 "E3_CT" 4 "E1_CT" 5 "E1_CP" ;
+VAL_ 914 BMS_packConfigMultiplexer 0 "Mux0" 1 "Mux1" ;
+
+
+

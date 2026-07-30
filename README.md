@@ -1,0 +1,398 @@
+# Model3 CAN Bus Simulation — Usage Guide
+
+*[中文版 / Chinese version: README_zh.md](README_zh.md)*
+
+Repository layout referenced below (paths are relative to the `Model3/` project root):
+
+```
+Model3/
+├── Python_analysis/
+│   ├── data/
+│   ├── src/                          # parse_asc.py, extract_anchor_signals.py,
+│   │                                  # correlation_lag_analysis.py, visualize.py
+│   ├── check_thermal_data_integrity.py
+│   └── run_all.py
+├── LSTM_Autoencoder/
+│   ├── prepare_windows.py
+│   ├── model.py
+│   ├── train.py
+│   ├── evaluate.py
+│   ├── plot_per_feature_error_curves.py
+│   └── plot_timestep_heatmap.py
+├── bus_load_analysis/
+│   ├── bus_load_analysis.py
+│   ├── bus_load_core_messages.py
+│   ├── bus_load_real_measurement.py
+│   └── bus_load_sensitivity.py
+└── delay_analysis/
+    ├── delay_analysis.py
+    ├── CAN.asc
+    └── Eth.asc
+```
+
+---
+
+## 1. Python_analysis — Cross-Domain Causal & Lag Analysis
+
+### Dependencies
+
+```bash
+pip install cantools pandas numpy matplotlib
+```
+
+### One-shot pipeline
+
+```bash
+cd Python_analysis
+python run_all.py --asc data/Model3_Scenarios.asc
+```
+
+Runs parse_asc → extract_anchor_signals → correlation_lag_analysis → visualize in sequence; all outputs go to `./output/`. Default DBC paths are `data/Model3_Battery.dbc` / `data/Model3_Thermal.dbc` / `data/Model3_Drive.dbc`; default anchor signal list is `data/anchor_signals.csv`.
+
+### Running steps individually
+
+#### 1.1 `src/parse_asc.py` — Parse and decode the .asc log
+
+```bash
+cd Python_analysis
+python src/parse_asc.py --asc data/Model3_Scenarios.asc --out output/decoded_long.csv
+```
+
+Full options:
+```bash
+python src/parse_asc.py \
+    --asc data/Model3_Scenarios.asc \
+    --battery-dbc data/Model3_Battery.dbc \
+    --thermal-dbc data/Model3_Thermal.dbc \
+    --drive-dbc data/Model3_Drive.dbc \
+    --out output/decoded_long.csv \
+    --scenarios-out output/scenario_windows.csv
+```
+
+Streaming parsing is the default (suited to large / multi-hour logs). For smaller files (<200MB), add `--in-memory` to use the in-memory parser instead:
+
+```bash
+python src/parse_asc.py --asc data/small_test.asc --out output/decoded_long.csv --in-memory
+```
+
+Output: long-format signal table `decoded_long.csv` (timestamp_s, frame_id, message_name, signal_name, value, domain) + scenario window table `scenario_windows.csv`.
+
+#### 1.2 `src/extract_anchor_signals.py` — Extract anchor signals, pivot to wide format
+
+```bash
+python src/extract_anchor_signals.py \
+    --long-csv output/decoded_long.csv \
+    --anchor-csv data/anchor_signals.csv \
+    --scenario-csv output/scenario_windows.csv \
+    --out output/anchor_wide.csv
+```
+
+`--long-csv`, `--scenario-csv`, and `--out` are all required (`--anchor-csv` has a default).
+
+#### 1.3 `src/correlation_lag_analysis.py` — Causal lag & correlation analysis
+
+```bash
+python src/correlation_lag_analysis.py \
+    --wide-csv output/anchor_wide.csv \
+    --out-dir output/analysis
+```
+
+Both parameters are required. Outputs go to `output/analysis/`:
+
+- `correlation_full.csv` / `correlation_<scenario>.csv` — global and per-scenario Pearson correlation matrices
+- `causal_lag_analysis.csv` — all causal-pair lag results (including LOW confidence)
+- `causal_lag_analysis_HIGH_CONFIDENCE_ONLY.csv` — HIGH-confidence results only — **cite only this file's conclusions**
+- `hard_cutoff_events.csv` — discrete response-delay analysis for hard-cutoff events
+- `scenario_summary.csv` — per-scenario signal summary statistics
+- `uniform_100ms.csv` — resampled 100ms uniform grid (consumed by visualize.py)
+
+#### 1.4 `check_thermal_data_integrity.py` — Data integrity check
+
+```bash
+python check_thermal_data_integrity.py --input output/analysis/uniform_100ms.csv
+```
+
+Optional:
+```bash
+python check_thermal_data_integrity.py --input output/analysis/uniform_100ms.csv --out findings.csv
+```
+
+Recommended before LSTM training or citing any causal-lag conclusion — checks whether the known CAPL/CANoe signal-decoding defect reappeared in this simulation run. Three verdicts: **CLEAN** (safe to use as-is), **ISOLATED, LIKELY OK** (≤5 isolated flagged points, spot-check recommended), **CORRUPTED** (large contiguous anomaly range, do not use as-is).
+
+#### 1.5 `src/visualize.py` — Generate report figures
+
+```bash
+python src/visualize.py --analysis-dir output/analysis --out-dir output/figures
+```
+
+Both parameters are required; depends on step 1.3's output (reads fixed filenames like `output/analysis/uniform_100ms.csv` — there is no separate flag to rename the inputs).
+
+Outputs (`output/figures/`):
+- `causal_chain_timeline.png` — core causal-chain timeline
+- `correlation_heatmap.png` — anchor-signal correlation heatmap
+- `lag_bars.png` — per-scenario causal-pair lag bar chart
+- `hard_cutoff_delays.png` — post-hard-cutoff downstream response delays
+
+---
+
+## 2. LSTM_Autoencoder — LSTM Autoencoder Anomaly Detection
+
+### Dependencies
+
+```bash
+pip install torch numpy pandas matplotlib
+```
+
+### Pipeline overview
+
+```
+uniform_100ms.csv
+    │  Step 1: prepare_windows.py
+    ▼
+windows_out/  (train_windows.npy, eval_windows.npy, norm_stats.csv ...)
+    │  Step 3: train.py  (Step 2 model.py is the model definition, imported not run directly)
+    ▼
+checkpoints/model_latest.pt
+    │  Step 4: evaluate.py
+    ▼
+eval_out/  (window_errors.csv, error_curve.png ...)
+    │  Supplementary plots
+    ▼
+eval_out/per_feature_error_curves.png, heatmap_phase*.png
+```
+
+### Step 1: `prepare_windows.py` — Data preparation
+
+```bash
+cd LSTM_Autoencoder
+python prepare_windows.py --input uniform_100ms.csv --outdir windows_out
+```
+
+`--input` should point to `Python_analysis/output/analysis/uniform_100ms.csv` — since this crosses module folders, copy the file over or adjust the relative path yourself.
+
+Optional (window length / stride, in 100ms steps):
+```bash
+python prepare_windows.py \
+    --input uniform_100ms.csv \
+    --outdir windows_out \
+    --window-len 600 \
+    --stride 100
+```
+
+Function: selects 5 cross-domain anchor signals (BMSmaxPackTemperature, BMS_maxDischargePower, VCFRONT_coolantFlowBatActual, CMP_speedRPM, DIR_torqueCommand), fits Z-score normalization on Phase0 data only (to avoid leaking anomaly-period statistics into the "normal" baseline), and slices training windows (Phase0) and evaluation windows (Phase1/2/3) — windows never cross a scenario boundary.
+
+Output: `train_windows.npy`, `eval_windows.npy`, `eval_meta.csv`, `norm_stats.csv`, `feature_columns.txt`, `window_summary.txt`. **Check `window_summary.txt` and confirm the window counts look reasonable before proceeding to training.**
+
+### Step 3: `train.py` — Model training
+
+(Step 2 `model.py` is a model-definition module imported by the other scripts — it is not run directly from the command line.)
+
+First run:
+```bash
+python train.py --data-dir windows_out --epochs 50
+```
+
+Full options:
+```bash
+python train.py \
+    --data-dir windows_out \
+    --outdir checkpoints \
+    --epochs 50 \
+    --batch-size 16 \
+    --hidden-size 32 \
+    --num-layers 1 \
+    --lr 1e-3 \
+    --val-fraction 0.15 \
+    --seed 0
+```
+
+Resume training an existing checkpoint:
+```bash
+python train.py --data-dir windows_out --epochs 30 --resume checkpoints/model_latest.pt
+```
+
+Deliberately not a one-click black box — trains a fixed number of epochs then stops; look at `loss_curve.png` and decide whether to resume, tune hyperparameters, or move on to evaluation.
+
+Output: `checkpoints/model_latest.pt`, `loss_curve.png`, `loss_history.csv`.
+
+### Step 4: `evaluate.py` — Evaluation
+
+```bash
+python evaluate.py --data-dir windows_out --checkpoint checkpoints/model_latest.pt --outdir eval_out
+```
+
+Full options:
+```bash
+python evaluate.py \
+    --data-dir windows_out \
+    --checkpoint checkpoints/model_latest.pt \
+    --outdir eval_out \
+    --val-fraction 0.15 \
+    --block-size 20 \
+    --seed 0 \
+    --threshold-percentile 95.0
+```
+
+> **⚠️ Important**: `--val-fraction`, `--block-size`, and `--seed` **must exactly match** the values used during training — otherwise the Phase0 baseline will be computed on windows the model has already trained on, silently understating the baseline error.
+
+Output: `window_errors.csv` (per-window reconstruction error), `error_curve.png` (error-vs-time curve, scenario boundaries and hard-cutoff trigger marked), `per_feature_errors.csv` (error broken out per signal).
+
+### Supplementary visualizations (depend on evaluate.py's output)
+
+#### `plot_per_feature_error_curves.py` — Per-feature error curves
+
+```bash
+python plot_per_feature_error_curves.py --input eval_out/per_feature_errors.csv --outdir eval_out
+```
+
+A pure re-plotting script, no model/checkpoint needed. Since the temperature signal's error is 1-2 orders of magnitude larger than the other 4 features, this uses 5 separate subplots with independent log-scale axes to keep every feature's own dynamics visible.
+
+Output: `eval_out/per_feature_error_curves.png`
+
+#### `plot_timestep_heatmap.py` — Per-timestep error heatmap
+
+```bash
+python plot_timestep_heatmap.py --data-dir windows_out --checkpoint checkpoints/model_latest.pt --outdir eval_out
+```
+
+Reloads the model and, for one representative window per scenario (Phase1/2/3), plots the full per-timestep error matrix (rather than a single collapsed scalar), to check whether the causal chain's known lag pattern is also visible in the reconstruction error itself.
+
+Output: `eval_out/heatmap_phase1_sample.png`, `heatmap_phase2_sample.png`, `heatmap_phase3_sample.png`, `heatmap_window_selection.csv`.
+
+---
+
+## 3. bus_load_analysis — Bus Load & Network Capacity Assessment
+
+### Dependencies
+
+```bash
+pip install cantools pandas
+```
+
+### Pipeline overview
+
+```
+                    ┌─ bus_load_analysis.py       (full 67-message theoretical scan, surfaces data gaps)
+DBC files ──┐       │
+            ├───────┤
+decoded_long.csv ───┤
+            │       └─ bus_load_core_messages.py  (8 core messages, CAPL-defined periods)
+            │                    │
+            │                    ├──→ bus_load_real_measurement.py (real .asc period cross-check)
+            │                    │
+            │                    └──→ bus_load_sensitivity.py      (sensitivity grid sweep)
+```
+
+**Run order**: `bus_load_analysis.py` → `bus_load_core_messages.py` → `bus_load_real_measurement.py` / `bus_load_sensitivity.py` (the last two are independent of each other, but both depend on `bus_load_core_messages.py`'s output).
+
+### 3.1 `bus_load_analysis.py` — Full-DBC theoretical scan
+
+```bash
+cd bus_load_analysis
+python bus_load_analysis.py --outdir bus_load_out
+```
+
+All three DBC path arguments have defaults; to override:
+```bash
+python bus_load_analysis.py \
+    --battery-dbc ../Python_analysis/data/Model3_Battery.dbc \
+    --thermal-dbc ../Python_analysis/data/Model3_Thermal.dbc \
+    --drive-dbc ../Python_analysis/data/Model3_Drive.dbc \
+    --outdir bus_load_out
+```
+
+Function: merges all messages across the three DBCs (de-duplicated), computes per-message bit length using the CAN 2.0A standard-frame 47-bit overhead, reports both an un-stuffed lower bound and a +20% stuffing upper bound. **Surfaces that 45 of 67 messages have no GenMsgCycleTime** — a data limitation of the original reverse-engineered DBC, flagged explicitly rather than silently ignored.
+
+Output: `all_messages.csv`, `periodic_messages_with_load.csv`, `aperiodic_messages.csv`.
+
+### 3.2 `bus_load_core_messages.py` — Core 8-message analysis (CAPL-defined periods)
+
+```bash
+python bus_load_core_messages.py --outdir bus_load_out
+```
+
+Function: analyzes only the 8 core messages this project's CAPL simulation actually transmits, using the period **defined in the CAPL code's `setTimer()` calls as ground truth, not the DBC's GenMsgCycleTime** — two of these messages have no DBC period at all, so the CAPL code is the only period definition that exists. Every output row cites the corresponding CAPL source line for traceability.
+
+Output: `core_messages_bus_load.csv` (**both remaining scripts depend on this file**).
+
+### 3.3 `bus_load_real_measurement.py` — Real-data cross-check
+
+```bash
+python bus_load_real_measurement.py --long-csv ../Python_analysis/output/decoded_long.csv --outdir bus_load_out
+```
+
+`--long-csv` is required and must point to `parse_asc.py`'s output (**not** the resampled `uniform_100ms.csv`, which has already lost the real per-frame timestamps this needs).
+
+Optional (column names; defaults already match this project's actual headers):
+```bash
+python bus_load_real_measurement.py \
+    --long-csv ../Python_analysis/output/decoded_long.csv \
+    --time-col timestamp_s \
+    --name-col message_name \
+    --outdir bus_load_out
+```
+
+Function: groups by message name, computes the real average period from each message's own first-to-last timestamp span, cross-checks against the CAPL-defined period (5% tolerance). Includes a critical de-duplication step: `decoded_long.csv` is long-format (one row per signal, not per frame) — rows must be de-duplicated on `(timestamp_s, frame_id)` first, or frame arrivals get counted once per signal, badly overstating the real transmission frequency.
+
+Output: `real_measured_periods.csv`.
+
+### 3.4 `bus_load_sensitivity.py` — Sensitivity grid sweep
+
+```bash
+python bus_load_sensitivity.py --core-load-csv bus_load_out/core_messages_bus_load.csv --outdir bus_load_out
+```
+
+`--core-load-csv` is required and reuses step 3.2's output directly (not recomputed, to avoid the two numbers silently drifting apart).
+
+Function: sweeps a full parameter grid of "N new messages at period T" against the core-8 baseline (N=1–20, T∈{10,20,50,100,200,500,1000,2000}ms), assuming worst-case 8-byte DLC for every new message (conservative). Also reports the critical "smallest N that first exceeds 30%/50%" per period as a condensed summary. **30%/50% are common industry rules of thumb, not a mandated standard** — explicitly noted as such.
+
+Output: `sensitivity_full_grid.csv` (full 160-row grid), `sensitivity_critical_points.csv` (critical-point summary).
+
+---
+
+## 4. delay_analysis — CAN–Ethernet End-to-End Delay Analysis
+
+### Dependencies
+
+No third-party dependencies — standard library only (`re`, `dataclasses`).
+
+### `delay_analysis.py`
+
+> **Note**: This script **takes no command-line arguments** — input filenames are hardcoded to `CAN.asc` and `Eth.asc` in the current directory. Make sure both `.asc` files sit alongside the script before running (already the case in this project's `delay_analysis/` folder).
+
+```bash
+cd delay_analysis
+python delay_analysis.py
+```
+
+Prerequisites:
+- `CAN.asc` — CANoe **CAN-only** Logging Block export (Logging 3 → "CAN" folder), containing ID312BMSthermal (decimal 786) and ID252BMS_powerAvailable (decimal 594)
+- `Eth.asc` — CANoe **Ethernet-only** Logging Block export (Logging 2 → "Eth" folder), containing CanEthSignalGateway.can's UDP forwarding frames to 192.168.0.4:30500
+
+### What it does
+
+Independently parses both raw `.asc` logs rather than trusting the CAPL nodes' own printed Write-window log lines — timestamps from both files (same simulation clock, same measurement run) are used to recompute the delay from scratch, producing a third-party-verifiable statistic rather than repeating numbers the CAPL code already printed.
+
+Ethernet frame parsing uses **no external PCAP/scapy dependency** — manual byte-offset parsing (dest/src MAC + EtherType + IP header + UDP header + payload), consistent with this project's established practice of hand-verified manual decoding where correctness matters. CAN-side decoding reuses the exact factor/offset formulas already verified in the project's CAPL source, ported byte-for-byte.
+
+**Matching method**: matches on exact RawValue equality, breaking ties by nearest-preceding-in-time — explicitly documented as a best-effort (not guaranteed-unique) match: when a signal value stays static for several consecutive cycles, the method cannot distinguish which specific cycle a given frame corresponds to. A known, stated limitation, not a hidden one.
+
+**Delay definition**: computed by subtracting the two `.asc` files' own timestamps directly (same measurement run, same simulation clock) rather than trusting the UDP payload's embedded Timestamp field. The script separately reports a cross-check against that embedded field and explains the ~0.5ms systematic offset (an integer-millisecond truncation on the CAPL side, with an expected truncation loss of ~0.5ms) — a confirmed, understood artifact, not a measurement problem.
+
+### Output
+
+All results print to the terminal — no CSV or image files are produced:
+
+- Parsed CAN/Ethernet frame counts, broken down by signal
+- Matched CAN→Ethernet pair count, unmatched-frame count with explanation
+- Per-signal (temperature, power) sections: physical-value cross-check, delay statistics (mean/median/min/max, ms), embedded-timestamp cross-check
+
+---
+
+## Cross-Module Path Notes
+
+The four module folders are independent (no shared `src/` or common library) — some scripts consume another module's output and their paths will need adjusting to your actual layout (the `../Python_analysis/...`-style relative paths above are illustrative, not guaranteed to match your setup):
+
+- `LSTM_Autoencoder/prepare_windows.py`'s `--input` needs `uniform_100ms.csv` produced by `Python_analysis`
+- `bus_load_analysis/bus_load_real_measurement.py`'s `--long-csv` needs `decoded_long.csv` produced by `Python_analysis`
+- `delay_analysis/delay_analysis.py`'s `CAN.asc`/`Eth.asc` are independently captured CANoe Logging Block exports, with no output dependency on the other modules

@@ -1,0 +1,268 @@
+/*@!Encoding:936*/
+/*============================================================================
+  DriveInverter_ECU.can
+  Model3 CAN simulation project - Drive domain simulation node
+
+  FIX (this version): "msg.SignalName = value" writes the raw bit pattern
+  directly in this CANoe environment and does not apply DBC factor/offset.
+  All physical-value assignments below go through PhysToRawD().
+
+  Responsibilities:
+  1. Normal condition: periodically send ID108DIR_torque, torque command
+     does a bounded random walk within a reasonable driving range
+  2. Response link: listen to Battery domain ID252BMS_powerAvailable
+     (BMS_maxDischargePower), if derated due to overtemperature, limit
+     DIR_torqueCommand proportionally
+  3. Timeout check: if BMS_maxDischargePower is derated and within 500ms
+     the torque command has not followed it down, report a
+     "drive domain torque derate response timeout" warning
+
+  Note: "this.BMS_maxDischargePower" in the on-message handler below IS
+  correctly converted to physical value by CAPL's own event dispatch --
+  only this node's own output() path (for ID108DIR_torque) needed the
+  manual PhysToRawD() fix.
+
+  Message list (sender node DriveInverter_ECU):
+    0x108 ID108DIR_torque (10ms, per DBC)
+
+  Listened messages:
+    0x252 ID252BMS_powerAvailable (from Battery_ECU)
+============================================================================*/
+
+variables
+{
+  message ID108DIR_torque msgTorque;
+
+  msTimer tmrTorque;
+  msTimer tmrResponseTimeout;
+
+  dword gRandSeedD = 99991;
+
+  double gTorqueCommandTarget = 150.0;
+  double gTorqueCommand = 150.0;
+  double gTorqueActual = 150.0;
+
+  const double kRatedDischargePower = 250.0;
+  const double kMaxTorqueUnclamped = 400.0;
+  double gTorqueUpperLimit = 400.0;
+  double gLastMaxDischargePower = 250.0;
+
+  const double kPowerDerateTriggerThreshold = 200.0; // kW (compared against
+                                                        // this.BMS_maxDischargePower,
+                                                        // which IS correctly converted
+                                                        // by CAPL's own on-message dispatch)
+  int   gWaitingForTorqueResponse = 0;
+  int   gTimeoutReported = 0;
+
+  /* ---------------- hard cutoff response (Phase 4 addition) ----------------
+     Listens for Battery_ECU's BMS_contactorState reaching OPEN (value 1,
+     confirmed from the DBC). Once detected, gTorqueUpperLimit is driven
+     toward 0 via a first-order approach with a MUCH shorter time constant
+     than the soft-limit power derate (kHardCutoffTau=0.4s vs the power
+     derate's implicit ~ratio-based response) -- representing the
+     near-instant loss of torque once high voltage is actually gone,
+     versus the many-seconds-scale gradual response to a soft power
+     limit. One-way latching, same "Freeze Frame" design as elsewhere in
+     this project: once triggered, the soft-limit power-derate logic in
+     on message ID252BMS_powerAvailable is bypassed entirely, since a
+     hard cutoff supersedes whatever the (by then also frozen)
+     BMS_maxDischargePower value says. */
+  int gHardCutoffDetected = 0;
+  const double kHardCutoffTau = 0.4;  // seconds -- fast compared to the
+                                        // soft-limit's much slower response.
+                                        // At 4-5 time constants for a
+                                        // first-order approach to
+                                        // practically settle, this reaches
+                                        // ~0 within roughly 1.6-2.0s of the
+                                        // trigger (confirmed via .asc
+                                        // analysis: the earlier 1.5s value
+                                        // took ~8s total to fully reach 0,
+                                        // judged too slow for "near-instant"
+                                        // loss of torque on contactor open).
+}
+
+/* ============================================================
+   Manual physical-value -> raw-value conversion.
+   raw = (physical - offset) / factor
+   ============================================================ */
+double PhysToRawD(double physicalValue, double factor, double offset)
+{
+  return (physicalValue - offset) / factor;
+}
+
+long NextRand999D()
+{
+  long result;
+  gRandSeedD = (gRandSeedD * 1103515245 + 12345) & 0x7FFFFFFF;
+  result = gRandSeedD % 1000;
+  return result;
+}
+
+double RandomWalkBoundedD(double current, double stepMax, double lowerBound, double upperBound)
+{
+  double step;
+  long r;
+
+  r = NextRand999D();
+  step = ((double)r - 500.0) / 500.0 * stepMax;
+  current = current + step;
+
+  if (current < lowerBound)
+  {
+    current = lowerBound + (lowerBound - current) * 0.3;
+  }
+  if (current > upperBound)
+  {
+    current = upperBound - (current - upperBound) * 0.3;
+  }
+  return current;
+}
+
+on start
+{
+  msgTorque.dlc = 8;
+  setTimer(tmrTorque, 10);
+  write("[DriveInverter_ECU] started.");
+}
+
+/* ============================================================
+   Listen: ID212 BMS_status -- detects Battery_ECU's hard cutoff.
+   BMS_CTRSET_OPEN=1 confirmed directly from the DBC.
+   ============================================================ */
+on message ID212BMS_status
+{
+  if (gHardCutoffDetected == 0 && this.BMS_contactorState == 1)
+  {
+    gHardCutoffDetected = 1;
+    gWaitingForTorqueResponse = 0;  // soft-limit response bookkeeping no
+                                     // longer relevant once hard-cutoff
+                                     // supersedes it
+    write("[DriveInverter_ECU] Battery contactor OPEN detected -- driving "
+          "torque toward 0 (tau=%.1fs).", kHardCutoffTau);
+  }
+}
+
+/* ============================================================
+   Listen: ID252 BMS_powerAvailable -- the input end on the drive side
+   ============================================================ */
+on message ID252BMS_powerAvailable
+{
+  double newLimit;
+  double ratio;
+
+  if (gHardCutoffDetected == 1)
+  {
+    /* Frozen/superseded: hard cutoff already drives gTorqueUpperLimit
+       toward 0 in tmrTorque; ignore further soft-limit power-derate
+       updates entirely, even though Battery_ECU's own values are also
+       frozen by this point (same defensive reasoning as ThermalCtrl_ECU's
+       equivalent check). */
+    return;
+  }
+
+  gLastMaxDischargePower = this.BMS_maxDischargePower;
+
+  if (gLastMaxDischargePower < kPowerDerateTriggerThreshold)
+  {
+    ratio = gLastMaxDischargePower / kRatedDischargePower;
+    if (ratio < 0.1) ratio = 0.1;
+    newLimit = kMaxTorqueUnclamped * ratio;
+
+    if (gWaitingForTorqueResponse == 0 && newLimit < gTorqueUpperLimit - 5.0)
+    {
+      gWaitingForTorqueResponse = 1;
+      gTimeoutReported = 0;
+      setTimer(tmrResponseTimeout, 500);
+      write("[DriveInverter_ECU] Power derate detected: maxDischargePower=%.1fkW, "
+            "new torque limit target=%.1fNm, timeout timer armed.",
+            gLastMaxDischargePower, newLimit);
+    }
+    gTorqueUpperLimit = newLimit;
+  }
+  else
+  {
+    if (gWaitingForTorqueResponse == 1)
+    {
+      write("[DriveInverter_ECU] Power restored to %.1fkW, torque limit response cycle closed.",
+            gLastMaxDischargePower);
+    }
+    gTorqueUpperLimit = kMaxTorqueUnclamped;
+    gWaitingForTorqueResponse = 0;
+    gTimeoutReported = 0;
+  }
+}
+
+/* ============================================================
+   One-shot timeout check: fires once, 500ms after being armed
+   ============================================================ */
+on timer tmrResponseTimeout
+{
+  if (gWaitingForTorqueResponse == 1 && gTimeoutReported == 0)
+  {
+    if (gTorqueCommand > gTorqueUpperLimit + 5.0)
+    {
+      gTimeoutReported = 1;
+      write("[DriveInverter_ECU] *** TIMEOUT WARNING *** Torque derate response exceeded 500ms: "
+            "limit=%.1fNm actual_command=%.1fNm. Possible control loop fault.",
+            gTorqueUpperLimit, gTorqueCommand);
+    }
+    else
+    {
+      gTimeoutReported = 1;
+      write("[DriveInverter_ECU] Torque derate response completed (>500ms): "
+            "limit=%.1fNm actual_command=%.1fNm.",
+            gTorqueUpperLimit, gTorqueCommand);
+    }
+  }
+}
+
+/* ============================================================
+   Periodic send: ID108 DIR_torque -- the terminal observation point
+   DIR_torqueCommand/Actual: factor=2, offset=0
+   ============================================================ */
+on timer tmrTorque
+{
+  setTimer(tmrTorque, 10);
+
+  /* SafetyMonitor Rule 5 (hard-cutoff response timing) validation
+     support -- Anomaly::SuppressTorqueResponse (System Variable, int,
+     default 0) lets SafetyMonitor_FaultInjectionTest.can simulate this
+     node's own hard-cutoff response mechanism having failed, by
+     skipping the decay logic entirely (gTorqueUpperLimit stays at
+     whatever it already was, never approaching 0) even though
+     gHardCutoffDetected is correctly latched. This is a deliberately
+     narrow, test-only fault injection point -- it does NOT touch
+     gHardCutoffDetected's own latching logic (line 134 above), so
+     SafetyMonitor_ECU's OWN independent observation of the hard cutoff
+     (via BMS_contactorState on the bus) is unaffected; only THIS node's
+     response to that cutoff is suppressed, which is exactly the failure
+     mode Rule 5 is designed to catch. Defaults to 0 (respond normally)
+     -- has NO effect unless a test module explicitly sets it to 1. */
+  if (gHardCutoffDetected == 1 && @sysvar::Anomaly::SuppressTorqueResponse == 0)
+  {
+    /* Fast first-order approach toward 0, much quicker than the
+       soft-limit's response -- see kHardCutoffTau rationale above.
+       0.01 is the 10ms step size in seconds, matching this timer's
+       period, consistent with how the thermal model's dt/tau terms are
+       expressed elsewhere in this project. */
+    gTorqueUpperLimit = gTorqueUpperLimit + (0.0 - gTorqueUpperLimit) * (0.01 / kHardCutoffTau);
+    if (gTorqueUpperLimit < 0.0) gTorqueUpperLimit = 0.0;
+  }
+
+  gTorqueCommandTarget = RandomWalkBoundedD(gTorqueCommandTarget, 3.0, 50.0, 300.0);
+
+  if (gTorqueCommandTarget > gTorqueUpperLimit)
+  {
+    gTorqueCommand = gTorqueUpperLimit;
+  }
+  else
+  {
+    gTorqueCommand = gTorqueCommandTarget;
+  }
+
+  gTorqueActual = gTorqueActual + (gTorqueCommand - gTorqueActual) * 0.5;
+
+  msgTorque.DIR_torqueCommand = PhysToRawD(gTorqueCommand, 2, 0);
+  msgTorque.DIR_torqueActual = PhysToRawD(gTorqueActual, 2, 0);
+  output(msgTorque);
+}

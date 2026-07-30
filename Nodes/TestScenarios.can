@@ -1,0 +1,216 @@
+/*@!Encoding:936*/
+/*============================================================================
+  TestScenarios.can
+  Model3 CAN simulation project - CAPL Test Module
+
+  Purpose: drive the full ~2-hour test sequence used for both (a) the
+  domain-linkage / anchor-signal analysis and (b) the LSTM Autoencoder
+  training/test data split:
+
+    Phase 0: pure normal operation, no anomaly of any kind (~78 min)
+             -> primary source of LSTM TRAINING data (learns what
+             "normal" looks like)
+    Phase 1: passive cold scenario (AmbientTemperature=-20C)
+             -> exercises the cold-side soft-limit power derate
+             (kTempPowerDerateStartCold/FullCold in Battery_ECU.can)
+    Phase 2: passive hot scenario (AmbientTemperature=55C)
+             -> exercises the hot-side soft-limit power derate, does
+             NOT reach the 65C hard-cutoff threshold (by design, so
+             this scenario alone can be tested without triggering the
+             simulated power cycle)
+    Phase 3: active-fault hot scenario (TriggerCellTempRise, target 70C)
+             -> deliberately exceeds the 65C hard-cutoff threshold,
+             triggering Battery_ECU's latching hard-cutoff response
+             (BMS_state->FAULT, contactor OPEN, all battery/thermal
+             signals frozen, DriveInverter_ECU's torque decays to 0).
+             Placed LAST in the sequence by design, since it is the
+             most severe scenario and (unlike Phase 1/2) requires an
+             explicit simulated power-cycle reset afterward for the
+             node to resume normal operation at all.
+
+  Scenario ordering rationale: cold and hot-but-not-cutoff scenarios are
+  run first (increasing severity), with the hard-cutoff scenario placed
+  last -- this both tells a natural "severity escalates" story and means
+  the one scenario that requires Battery_ECU.can's simulated-power-cycle
+  reset mechanism only needs to be exercised once, at the end.
+
+  Requires (see Battery_ECU.can System Variables section for the full
+  list, ranges, and rationale):
+    Anomaly::AmbientTemperature   (Float, -20~70)
+    Anomaly::TriggerCellTempRise  (Integer, 0~1)
+    Anomaly::CellTempRiseRate     (Float, 0~5)
+    Anomaly::CellTempTargetMax    (Float, 25~90)
+    Anomaly::RequestPowerCycle    (Integer, 0~1)
+============================================================================*/
+
+variables
+{
+}
+
+/* ============================================================
+   Requests Battery_ECU.can's simulated power-cycle reset and waits for
+   confirmation that it has been processed (Battery_ECU clears
+   RequestPowerCycle back to 0 itself once SimulatePowerCycle() has run).
+   Polling every 200ms is comfortably slower than Battery_ECU's own
+   100ms tmrPowerCycleCheck period, so this reliably observes the
+   clear-back without needing a fixed guessed delay.
+   ============================================================ */
+void RequestAndWaitForPowerCycle()
+{
+  @sysvar::Anomaly::RequestPowerCycle = 1;
+
+  while (@sysvar::Anomaly::RequestPowerCycle == 1)
+  {
+    testWaitForTimeout(200);
+  }
+
+  write("[TestScenarios] Power cycle confirmed complete.");
+}
+
+void MainTest()
+{
+  Phase0_NormalOperation();
+  Phase1_PassiveCold();
+  Phase2_PassiveHotSoftLimit();
+  Phase3_ActiveHotHardCutoff();
+
+  write("[TestScenarios] === All phases complete, stopping measurement ===");
+
+  /* NOTE: an earlier revision called "stopMeasurement()" here, which
+     failed to compile ("parse error"). The root cause: stopMeasurement
+     is a CAPL SYSTEM EVENT ("on stopMeasurement { ... }", fired when a
+     measurement ends), not a callable function -- calling it like a
+     function was simply the wrong construct, not another instance of
+     this CAPL environment lacking a documented feature. The correct
+     function to actively stop a running measurement from CAPL code is
+     stop(), used here instead. Since Logging is configured in "Entire
+     measurement" trigger mode, stopping the measurement also stops and
+     finalizes the logging file automatically. */
+  stop();
+}
+
+/* ============================================================
+   Phase 0: pure normal operation, no anomaly triggered at all.
+   Anomaly::AmbientTemperature is left at its default 25C and
+   TriggerCellTempRise is left at 0 -- Battery_ECU's passive thermal
+   model and active-fault state machine both stay fully idle, so all
+   three nodes just run their ordinary bounded-random-walk / small-noise
+   behavior for the entire duration. This is the primary source of
+   "known normal" data for LSTM Autoencoder training.
+   ============================================================ */
+testcase Phase0_NormalOperation()
+{
+  write("[TestScenarios] === Phase 0: Pure normal operation (no anomaly), "
+        "~78 minutes ===");
+
+  testWaitForTimeout(4680000); // 78 minutes
+
+  write("[TestScenarios] === Phase 0 complete ===");
+}
+
+/* ============================================================
+   Phase 1: passive cold scenario. Drives gPackTempMax down toward
+   AmbientTemperature=-20C, which (per Battery_ECU.can's Phase 5 fix)
+   crosses kTempPowerDerateStartCold=0C and, given enough time,
+   kTempPowerDerateFullCold=-10C, exercising the cold-side soft-limit
+   power derate. Does NOT trigger a hard cutoff -- undertemperature is
+   intentionally soft-limit-only, see Battery_ECU.can design notes.
+   ============================================================ */
+testcase Phase1_PassiveCold()
+{
+  write("[TestScenarios] === Phase 1: Passive cold scenario "
+        "(AmbientTemperature=-20C), hold 15 minutes ===");
+
+  @sysvar::Anomaly::AmbientTemperature = -20.0;
+
+  testWaitForTimeout(900000); // 15 minutes hold
+
+  write("[TestScenarios] Phase 1: returning ambient to 25C, recovery 5 minutes.");
+
+  @sysvar::Anomaly::AmbientTemperature = 25.0;
+
+  testWaitForTimeout(300000); // 5 minutes recovery
+
+  /* No hard cutoff was triggered in this phase, so gHardCutoffTriggered
+     is still 0 and this call is a no-op in terms of the latching flags
+     -- but it is still requested here for consistency and as a defensive
+     reset of any residual state (e.g. gWasDerated) before the next phase. */
+  RequestAndWaitForPowerCycle();
+
+  write("[TestScenarios] === Phase 1 complete ===");
+}
+
+/* ============================================================
+   Phase 2: passive hot scenario, deliberately capped BELOW the hard
+   cutoff threshold. AmbientTemperature=55C sits inside the hot-side
+   soft-limit band (48C-60C), exercising the hot-side power derate
+   ramp, but never reaches kTempHardCutoff=65C -- this phase tests the
+   soft-limit response in isolation, without the hard-cutoff response
+   also firing.
+   ============================================================ */
+testcase Phase2_PassiveHotSoftLimit()
+{
+  write("[TestScenarios] === Phase 2: Passive hot scenario "
+        "(AmbientTemperature=55C, soft-limit only), hold 15 minutes ===");
+
+  @sysvar::Anomaly::AmbientTemperature = 55.0;
+
+  testWaitForTimeout(900000); // 15 minutes hold
+
+  write("[TestScenarios] Phase 2: returning ambient to 25C, recovery 5 minutes.");
+
+  @sysvar::Anomaly::AmbientTemperature = 25.0;
+
+  testWaitForTimeout(300000); // 5 minutes recovery
+
+  RequestAndWaitForPowerCycle();
+
+  write("[TestScenarios] === Phase 2 complete ===");
+}
+
+/* ============================================================
+   Phase 3: active-fault hot scenario, deliberately exceeding the hard
+   cutoff threshold. CellTempTargetMax=70C is well above
+   kTempHardCutoff=65C, so this reliably triggers Battery_ECU's latching
+   hard-cutoff response rather than merely approaching the threshold.
+
+   Placed LAST in the sequence: this is the only phase that leaves
+   Battery_ECU (and, via BMS_contactorState, ThermalCtrl_ECU and
+   DriveInverter_ECU) in a frozen state that only the simulated power
+   cycle can clear -- running it last means the reset only needs to
+   happen once, at the very end, rather than needing to be threaded
+   through the middle of the sequence.
+
+   Time budget: (65C - 25C) / 1.5C/s ~= 27s to cross the hard-cutoff
+   threshold, plus ~200ms contactor OPENING transition, plus a 3-minute
+   observation window to clearly capture the frozen state before the
+   phase (and MainTest) ends.
+   ============================================================ */
+testcase Phase3_ActiveHotHardCutoff()
+{
+  write("[TestScenarios] === Phase 3: Active-fault hot scenario "
+        "(target 70C, exceeds 65C hard-cutoff threshold) ===");
+
+  @sysvar::Anomaly::CellTempRiseRate = 1.5;
+  @sysvar::Anomaly::CellTempTargetMax = 70.0;
+  @sysvar::Anomaly::TriggerCellTempRise = 1;
+
+  testWaitForTimeout(210000); // 3.5 minutes: ~27s to cross 65C, remainder
+                               // is observation time for the frozen state
+
+  write("[TestScenarios] Phase 3: hard cutoff should now be latched. "
+        "Requesting simulated power cycle to restore normal state.");
+
+  /* TriggerCellTempRise is intentionally NOT cleared here first -- once
+     Battery_ECU has latched gHardCutoffTriggered=1, tmrAnomalyStep
+     returns immediately regardless of this flag's value (see
+     IsHardCutoffActive() check at the top of that timer), so clearing
+     it would have no effect until after the power cycle anyway. The
+     power cycle reset clears everything, including the anomaly state
+     machine, in one step. */
+  RequestAndWaitForPowerCycle();
+
+  @sysvar::Anomaly::TriggerCellTempRise = 0; // tidy up for whatever runs next
+
+  write("[TestScenarios] === Phase 3 complete ===");
+}

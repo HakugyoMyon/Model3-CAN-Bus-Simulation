@@ -24,10 +24,17 @@ Model3/
 │   ├── bus_load_core_messages.py
 │   ├── bus_load_real_measurement.py
 │   └── bus_load_sensitivity.py
-└── delay_analysis/
-    ├── delay_analysis.py
-    ├── CAN.asc
-    └── Eth.asc
+├── delay_analysis/
+│   ├── delay_analysis.py
+│   ├── CAN.asc
+│   └── Eth.asc
+└── simulink/
+    ├── CANBusMinTest.slx             # Simulink模型（Distributed_Architecture、
+    │                                  # Centralized_Architecture、Shared_Stimulus）
+    ├── Verify_key_metrics.m          # 仿真后指标验证脚本
+    ├── Model3_Battery.dbc
+    ├── Model3_Drive.dbc
+    └── Model3_Thermal.dbc
 ```
 
 ---
@@ -389,6 +396,38 @@ python delay_analysis.py
 
 ---
 
+## 5. simulink —— 分布式与集中式架构建模及对比
+
+### 依赖安装
+
+MATLAB（含Simulink和Stateflow，CAN通信积木依赖Vehicle Network Toolbox）。本模块无命令行流水线，在MATLAB/Simulink中交互式运行。
+
+### `CANBusMinTest.slx` 包含什么
+
+模型内包含两套并行架构，复现同一条因果链（电池异常→热管理响应→扭矩降额），共享同一外部激励源、同一套各域核心状态机逻辑、同一种Stateflow实现范式——唯一的变量是**域间数据如何传递**：
+
+- **`Distributed_Architecture`**（分布式架构）—— 三个独立Stateflow Chart（Battery/Thermal/Drive），通过虚拟CAN总线（Pack/Transmit/Receive/Unpack）通信，各域按自己的采样周期读取总线。
+- **`Centralized_Architecture`**（集中式架构）—— 单一Stateflow Chart，AND并行分解出三个分支（`ExecutionOrder` 1/2/3），域间数据通过Local变量共享、零通信延迟，对应中央计算平台的单一执行节拍，而非域控制器拓扑。
+
+### 如何运行
+
+1. 在Simulink中打开 `CANBusMinTest.slx` 并运行仿真（两套架构在同一次仿真中同步执行）。
+2. 运行 `Verify_key_metrics.m` 校验仿真输出与已知参考值（硬断`Opening`状态持续时长、`bmsContactorState`在两种架构下的触发时刻）。
+
+### 核心结论
+
+- **状态机逻辑正确性**：两种架构下`HardCutoff.Opening`持续时长均精确为200ms，`targetPower`稳态值完全一致（40.0000）——证明集中式架构的AND并行改造与10ms节拍参数换算未破坏原始逻辑。
+- **响应确定性差异（本模块核心发现）**：11次独立重复仿真中，集中式架构的`bmsContactorState`（硬断触发信号）到达Thermal域的时刻**100%精确复现于80.500s**（方差为零）；分布式架构同一信号的到达时刻则落在**0–110ms、10ms网格化**的延迟区间内，不仅更慢，而且**不可预测**。
+- **延迟物理来源已通过控制变量法定位**：将求解器步长从10ms改为5ms，延迟量不变（排除仿真分辨率导致的假设）；将CAN Receive模块自身的采样周期从10ms改为100ms，延迟精确同步偏移（证实是接收端自身采样节拍、而非消息总线广播周期决定了延迟）。这将延迟的物理来源精确定位为任何离散事件驱动的分布式系统固有的同步开销，集中式架构通过单一执行序列从架构层面消除了这一开销。
+
+### 已知局限（诚实披露，未计入以上结论）
+
+- Stateflow内嵌随机游走函数（`RandomWalkBoundedD`，Drive分支使用）在多次独立`sim()`调用间产生完全相同的随机序列——已排除MATLAB全局`rng`状态、chart初始化设置、模型级随机流重置参数等假设，但根本机制未查明。仅影响随机游走驱动的信号（`gCompressorRPM`、`gTorqueCommand`），**不影响**上述确定性结论。
+- `Stateflow.Data.Props.Array.IsDynamic` 在建模过程中通过API设置后偶发未能持久生效，已有workaround但触发条件未完全查明。
+- 1000ms周期的`gFlowRequest`信号链路存在与其他链路（0–110ms量级）不一致的延迟/量化现象（最高约1.92秒），已排查但未完全定位根因——判断为排查成本高于收益，未继续深挖。
+
+---
+
 ## 跨模块引用提示
 
 四个模块文件夹相互独立（无共享 `src/` 或公共库），部分脚本需要引用其他模块的产物，使用时请根据自己的实际路径调整（示例中的相对路径 `../Python_analysis/...` 仅供参考，以你本地实际目录为准）：
@@ -396,3 +435,4 @@ python delay_analysis.py
 - `LSTM_Autoencoder/prepare_windows.py` 的 `--input` 需要 `Python_analysis` 产出的 `uniform_100ms.csv`
 - `bus_load_analysis/bus_load_real_measurement.py` 的 `--long-csv` 需要 `Python_analysis` 产出的 `decoded_long.csv`
 - `delay_analysis/delay_analysis.py` 的 `CAN.asc`/`Eth.asc` 是独立采集的CANoe Logging Block导出文件，与其他模块无产物依赖关系
+- `simulink/CANBusMinTest.slx` 与 `Python_analysis/data/` 共用同一批DBC文件（复制了一份到`simulink/`供模型自身使用），除此之外自成一体，不依赖其他模块的产出

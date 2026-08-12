@@ -1,0 +1,744 @@
+VERSION "Model3_Drive_v1"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: BMS_ECU ThermalCtrl_ECU DriveInverter_ECU Gateway_ECU
+
+
+BO_ 264 ID108DIR_torque: 8 DriveInverter_ECU
+ SG_ DIR_slavePedalPos : 56|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_axleSpeed : 40|16@1- (0.1,0) [-2750|2750] "RPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_torqueActual : 27|13@1- (2,0) [-7500|7500] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_axleSpeedQF : 25|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_torqueCommand : 12|13@1- (2,0) [-7500|7500] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_torqueCounter : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_torqueChecksum : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 280 ID118DriveSystemStatus: 8 DriveInverter_ECU
+ SG_ DI_trackModeState : 48|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_keepDrivePowerStateRequest : 47|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_proximity : 46|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_epbRequest : 44|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_tractionControlMode : 40|3@1+ (1,0) [0|6] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_accelPedalPos : 32|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_immobilizerState : 27|3@1+ (1,0) [0|6] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_regenLight : 26|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_gear : 21|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_brakePedalState : 19|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_systemState : 16|3@1+ (1,0) [0|5] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_driveBlocked : 12|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_systemStatusCounter : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_systemStatusChecksum : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 294 ID126RearHVStatus: 7 DriveInverter_ECU
+ SG_ DIR_targetFluxMode : 51|2@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_switchingFrequency : 40|11@1+ (0.01,0) [0|20] "kHz"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_dcCableCurrentEst : 24|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearMotorCurrent126 : 11|11@1+ (1,0) [0|2047] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_vBatQF : 10|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearHighVoltage126 : 0|10@1+ (0.5,0) [0|500] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 295 ID127LeftRearHVStatus: 7 DriveInverter_ECU
+ SG_ LeftRear_targetFluxMode : 51|2@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRear_switchingFrequency : 40|11@1+ (0.01,0) [0|0] "kHz"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRear_dcCableCurrentEst : 24|16@1- (0.1,0) [0|0] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRear_motorCurrent : 11|11@1+ (1,0) [0|0] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRear_vBatQF : 10|1@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRear_vBat : 0|10@1+ (0.5,0) [0|0] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 298 ID12ARightRearHVStatus: 7 DriveInverter_ECU
+ SG_ RightRear_targetFluxMode : 51|2@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRear_switchingFrequency : 40|11@1+ (0.01,0) [0|0] "kHz"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRear_dcCableCurrentEst : 24|16@1- (0.1,0) [0|0] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRear_motorCurrent : 11|11@1+ (1,0) [0|0] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRear_vBatQF : 10|1@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRear_vBat : 0|10@1+ (0.5,0) [0|0] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 340 ID154RearTorqueOld: 8 DriveInverter_ECU
+ SG_ RAWTorqueRear154 : 40|12@1- (0.25,0) [-512|511.75] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 421 ID1A5FrontHVStatus: 7 DriveInverter_ECU
+ SG_ DIF_targetFluxMode : 51|2@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_switchingFrequency : 40|11@1+ (0.01,0) [0|20] "kHz"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_dcCableCurrentEst : 24|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontMotorCurrent1A5 : 11|11@1+ (1,0) [0|2047] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_vBatQF : 10|1@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontHighVoltage1A5 : 0|10@1+ (0.5,0) [0|500] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 468 ID1D4FrontTorqueOld: 8 DriveInverter_ECU
+ SG_ RAWTorqueFront1D4 : 40|12@1- (0.25,0) [-512|511.75] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 469 ID1D5FrontTorque: 8 DriveInverter_ECU
+ SG_ FrontTorque1D5 : 21|13@1- (0.222,0) [-909.312|909.09] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontTorqueRequest1D5 : 8|13@1- (0.222,0) [-909.312|909.09] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 472 ID1D8RearTorque: 8 DriveInverter_ECU
+ SG_ Checksum1D8 : 56|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ Counter1D8 : 53|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTorque1D8 : 21|13@1- (0.222,0) [-909.312|909.09] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTorqueRequest1D8 : 8|13@1- (0.222,0) [-909.312|909.09] "NM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TorqueFlags1D8 : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 390 ID186DIF_torque: 8 DriveInverter_ECU
+ SG_ DIF_slavePedalPos : 56|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_axleSpeed : 40|16@1- (0.1,0) [-2750|2750] "RPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_torqueActual : 27|13@1- (2,0) [-7500|7500] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_axleSpeedQF : 25|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_torqueCommand : 12|13@1- (2,0) [-7500|7500] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_torqueCounter : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_torqueChecksum : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 553 ID229GearLever: 3 DriveInverter_ECU
+ SG_ GearLeverButton229 : 16|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ GearLeverPosition229 : 12|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 599 ID257DIspeed: 8 DriveInverter_ECU
+ SG_ DI_uiSpeedHighSpeed : 34|9@1+ (1,0) [0|510] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_uiSpeedUnits : 33|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_uiSpeed : 24|9@1+ (1,0) [0|510] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_vehicleSpeed : 12|12@1+ (0.08,-40) [-40|285] "kph"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_speedCounter : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_speedChecksum : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 614 ID266RearInverterPower: 8 DriveInverter_ECU
+ SG_ RearPowerLimit266 : 48|9@1+ (1,0) [0|400] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearExcessHeatCmd : 40|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearHeatPower266 : 32|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearHeatPowerMax266 : 24|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearHeatPowerOptimal266 : 16|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearPower266 : 0|11@1- (0.5,0) [-500|500] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 615 ID267DI_vehicleEstimates: 8 DriveInverter_ECU
+ SG_ DI_steeringAngleOffset : 56|8@1- (0.2,0) [-25.6|25.4] "Deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_gradeEstInternal : 48|7@1- (1,0) [-40|40] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_vehicleEstimatesChecksum : 40|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_gradeEst : 33|7@1- (1,0) [-40|40] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_massConfidence : 32|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_relativeTireTreadDepth : 16|6@1- (0.2,0) [-6.2|6.2] "mm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_vehicleEstimatesCounter : 13|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_trailerDetected : 12|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_tireFitment : 10|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_mass : 0|10@1+ (5,1900) [1900|7010] "kg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 616 ID268SystemPower: 5 DriveInverter_ECU
+ SG_ SystemRegenPowerMax268 : 32|8@1+ (1,-100) [-100|155] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_primaryUnitSiliconType : 26|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SystemDrivePowerMax268 : 16|9@1+ (1,0) [0|511] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SystemHeatPower268 : 8|8@1+ (0.08,0) [0|31875] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ SystemHeatPowerMax268 : 0|8@1+ (0.08,0) [0|31875] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 617 ID269LeftRearPower: 8 DriveInverter_ECU
+ SG_ LeftRearPowerLimit : 48|9@1+ (1,0) [0|400] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRearExcessHeatCmd : 40|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRearHeatPower : 32|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRearPowerMax : 24|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRearHeatPowerOptimal : 16|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ LeftRearPower : 0|11@1- (0.5,0) [-512|511.5] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 636 ID27CRightRearPower: 8 DriveInverter_ECU
+ SG_ RightRearPowerLimit : 48|9@1+ (1,0) [0|400] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRearExcessHeatCmd : 40|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRearHeatPower : 32|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRearHeatPowerMax : 24|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRearHeatPowerOptimal : 16|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RightRearPower : 0|11@1- (0.5,0) [-512|511.5] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 694 ID2B6DI_chassisControlStatus: 2 DriveInverter_ECU
+ SG_ DI_vehicleHoldTelltaleOn : 10|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_btcStateUI : 9|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_ptcStateUI : 7|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_tractionControlModeUI : 4|3@1+ (1,0) [0|6] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_tcTelltaleOn : 3|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_tcTelltaleFlash : 2|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_vdcTelltaleOn : 1|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_vdcTelltaleFlash : 0|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 741 ID2E5FrontInverterPower: 8 DriveInverter_ECU
+ SG_ FrontPowerLimit2E5 : 48|9@1+ (1,0) [0|400] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontExcessHeatCmd : 40|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontHeatPower2E5 : 32|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontHeatPowerMax2E5 : 24|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontHeatPowerOptimal2E5 : 16|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontPower2E5 : 0|11@1- (0.5,0) [-512|511.5] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 742 ID2E6PlaidFrontPower: 8 DriveInverter_ECU
+ SG_ PFrontPowerLimit : 48|9@1+ (1,0) [0|400] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PFrontExcessHeatCmd : 40|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PFrontHeatPower : 32|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PFrontHeatPowerMax : 24|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PFrontHeatPowerOptimal : 16|8@1+ (0.08,0) [0|20.4] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ PFrontPower : 0|11@1- (0.5,0) [-512|511.5] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 789 ID315RearInverterTemps: 8 DriveInverter_ECU
+ SG_ DIR_inverterTQF : 56|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempPctStator315 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempPctInverter315 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempInvHeatsink315 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempInvCapbank315 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempStator315 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempInverter315 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ RearTempInvPCB315 : 0|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 820 ID334UI_powertrainControl: 8 DriveInverter_ECU
+ SG_ UI_powertrainControlChecksum : 56|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_powertrainControlCounter : 52|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_DIAppSliderDebug : 42|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_stoppingMode : 40|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_wasteModeRegenLimit : 38|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_wasteMode : 36|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_motorOnMode : 34|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_limitMode : 32|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_regenTorqueMax : 24|8@1+ (0.5,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_speedLimit : 16|8@1+ (1,50) [50|285] "kph"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_closureConfirmed : 14|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_systemTorqueLimit : 8|6@1+ (100,4000) [4000|10300] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_pedalMap : 5|2@1+ (1,0) [0|2] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ UI_systemPowerLimit : 0|5@1+ (20,20) [20|640] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 821 ID335RearDIinfo: 8 DriveInverter_ECU
+ SG_ DIR_subUsageId m11 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_componentId m10 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_FPGA_version m16 : 48|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_usageId m11 : 32|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_hardwareId m10 : 32|8@1+ (1,0) [0|252] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_bootloaderCrc m20 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_applicationCrc m13 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_assemblyId m11 : 24|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pcbaId m11 : 16|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpAppCrc m16 : 16|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_buildConfigurationId m10 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_subcomponentGitHash m31 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_platformTyp m19 : 8|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpBuildType m16 : 8|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_infoBootLdUdsProtocolVersion m20 : 8|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_buildType m10 : 8|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_bootGitHash m18 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_appGitHash m17 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_infoIndex M : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 822 ID336MaxPowerRating: 4 DriveInverter_ECU
+ SG_ DI_performancePackage : 24|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DriveRegenRating336 : 16|8@1+ (1,-100) [-100|155] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DrivePowerRating336 : 0|10@1+ (1,0) [0|600] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 886 ID376FrontInverterTemps: 8 DriveInverter_ECU
+ SG_ DIF_inverterTQF : 56|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempPctStator376 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempPctInverter376 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempInvHeatsink376 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempInvCapbank376 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempStator376 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempInverter376 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ TempInvPCB376 : 0|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 917 ID395DIR_oilPump: 8 DriveInverter_ECU
+ SG_ DIR_oilPumpPressureResidual : 56|8@1+ (4,-500) [-500|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPressureExpected : 48|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPressureEstimate : 40|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPhaseCurrent : 32|8@1+ (0.1,0) [0|25.4] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpFluidT : 24|8@1+ (1,-40) [-40|214] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpFlowActual : 16|8@1+ (0.06,0) [0|15] "LPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpFlowTarget : 8|8@1+ (0.06,0) [0|15] "LPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpLeadAngle : 4|4@1+ (1.875,0) [0|28.125] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpFluidTQF : 3|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpState : 0|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 918 ID396FrontOilPump: 8 DriveInverter_ECU
+ SG_ FrontOilPumpPhaseCurrent396 : 56|8@1+ (0.1,0) [0|25.4] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpPressureExpected396 : 48|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpPressureEstimate396 : 40|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpOilTempEst396 : 32|8@1+ (1,-40) [0|214] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpFluidTemp396 : 24|8@1+ (1,-40) [0|214] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilFlowActual396 : 16|8@1+ (0.06,0) [0|15] "LPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpDutyCycle396 : 8|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpLeadAngle396 : 4|4@1+ (1.875,0) [0|28.125] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpOilTempEstConfident3 : 3|1@1+ (1,0) [0|0] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ FrontOilPumpState396 : 0|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1366 ID556FrontDItemps: 7 DriveInverter_ECU
+ SG_ DIF_lashCheckCount : 50|6@1+ (1,0) [0|63] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_lashAngle : 40|10@1+ (0.06,0) [0|60] "Deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_IGBTJunctTemp : 32|8@1+ (1,-40) [-40|200] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pcbTemp2 : 24|8@1+ (1,-40) [-40|150] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_ph3Temp : 16|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_ph2Temp : 8|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_ph1Temp : 0|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1493 ID5D5RearDItemps: 5 DriveInverter_ECU
+ SG_ DI_IGBTJunctTemp : 32|8@1+ (1,-40) [-40|200] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_pcbTemp2 : 24|8@1+ (1,-40) [-40|150] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_ph3Temp : 16|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_ph2Temp : 8|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DI_ph1Temp : 0|8@1+ (1,-40) [-40|120] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1622 ID656FrontDIinfo: 8 DriveInverter_ECU
+ SG_ DIF_subUsageId m11 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_componentId m10 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_FPGA_version m16 : 48|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_usageId m11 : 32|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_hardwareId m10 : 32|8@1+ (1,0) [0|252] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_bootloaderCrc m20 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_applicationCrc m13 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_assemblyId m11 : 24|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pcbaId m11 : 16|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpAppCrc m16 : 16|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_buildConfigurationId m10 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_subcomponentGitHash m31 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_platformTyp m19 : 8|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpBuildType m16 : 8|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_infoBootLdUdsProtocolVersion m20 : 8|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_buildType m10 : 8|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_bootGitHash m18 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_appGitHash m17 : 8|56@1+ (1,0) [0|7.20576e+16] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_infoIndex M : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 1879 ID757DIF_debug: 8 DriveInverter_ECU
+ SG_ DIF_brakeSwitchNC m42 : 63|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_brakeSwitchNO m42 : 62|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqScaleShift m40 : 56|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatMinBusVoltage m39 : 56|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_posDcBusbarTemp m70 : 56|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_immobilizerStack m68 : 56|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_xcpStack m68 : 48|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_wasteCurrentLimit m41 : 48|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqScaleMaxMotorSpeed m40 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_torquePerAmp m33 : 48|16@1+ (0.0001,0) [0|6.5535] "Nm/A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_systemTorqueCommand m35 : 48|16@1- (0.035,0) [-1146.88|1146.85] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverErrorRmsSquared m52 : 48|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatMaxBusVoltage m39 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwmState m63 : 48|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_peakFlux m36 : 48|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_negDcBusbarTemp m70 : 48|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorV m34 : 48|16@1+ (2e-05,0) [0|1.3107] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorIC m32 : 48|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorIBavg m38 : 48|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_module10HzStack m66 : 48|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_magnetTempEst m47 : 48|8@1+ (1,-40) [-40|180] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_internalAngleFilt m37 : 48|16@1+ (0.0003,0) [0|8] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpuIDWord3 m132 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverClaMIA m48 : 43|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverNoPhaseLock m48 : 42|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverNoCarrier m48 : 41|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_udsStack m68 : 40|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqSatUiRegenTorque m40 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqSatMotorCurrent m39 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorTemp2 m64 : 40|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_soptMaxCurrentMagSqrd m49 : 40|16@1+ (100,0) [0|6553500] "A2"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverSinFiltered m52 : 40|8@1- (0.01,0) [-1|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverReady m48 : 40|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_loadAngle m42 : 40|16@1- (0.0003,0) [-4|4] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_hvDcCableTemp m70 : 40|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu10msMin m66 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_controlStack m67 : 40|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqSatUiDriveTorque m40 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqSatMotorVoltage m39 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorVQFiltered m63 : 32|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorVD m36 : 32|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorTemp1 m64 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorIQfdb m34 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorIDfdb m33 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorFluxFdb m35 : 32|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverCosFiltered m52 : 32|8@1- (0.01,0) [-1|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverCommonGain m48 : 32|8@1+ (0.025,0) [0|5] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpPressureExpectedMin m46 : 32|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorIB m32 : 32|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorIAavg m38 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_loadAngleMargin m37 : 32|16@1- (0.0003,0) [-4|4] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_llrScale m42 : 32|8@1+ (0.015,0) [0|3.825] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_eepromStack m68 : 32|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_driveUnitOdometer m69 : 32|32@1+ (10,0) [0|42949700000] "rev"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_dcLinkCapTemp m70 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_dcCableHeat m47 : 32|16@1+ (0.001,0) [0|65.535] "kA2s"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_currentLimit m41 : 32|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_crc m131 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpuIDWord2 m132 : 32|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu20kHzAvg m67 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu100HzAvg m66 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tcMinRequest m40 : 24|8@1+ (5,0) [0|1275] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_soptTimeToOff m49 : 24|11@1+ (0.05,0) [0|100] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverSinRmsSquared m52 : 24|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverPhaseOffset m48 : 24|8@1+ (0.1,7.5) [7.5|32.5] "us"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatMaxRegenPower m39 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_phaseOutLugTemp m70 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pcsTemp m64 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpPressureEstimateMax m46 : 24|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_llsScale m42 : 24|8@1+ (0.004,0) [0|1.02] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_decodeHardwareStack m68 : 24|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu20kHzMin m67 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu1HzAvg m128 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu100HzMin m66 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_veResForce m41 : 20|12@1- (0.0005,0) [-1.024|1.0235] "G"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rotorOffsetMean m43 : 20|12@1- (0.01,0) [-20|20] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tcMaxRequest m40 : 16|8@1+ (5,0) [0|1275] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_sysHeatPowerOptimal m50 : 16|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorVQ m36 : 16|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorVDFiltered m63 : 16|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorIQref m34 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorIDref m33 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorFluxRef m35 : 16|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_soptTripDelay m49 : 16|8@1+ (0.05,0) [0|10] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rotorMaxMagnetTemp m72 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rotorFlux m47 : 16|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverOffsetSin m48 : 16|8@1+ (0.015,0) [0|3.3] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverCosRmsSquared m52 : 16|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatMaxDischargePower m39 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_phaseOutBusbarWeldTemp m70 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_peakIQref m38 : 16|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpPhaseVoltage m46 : 16|8@1+ (0.1,0) [0|25.4] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorIA m32 : 16|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_idleStack m68 : 16|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_fluxState m42 : 16|4@1+ (1,0) [0|10] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_dcCableCurrentEst m37 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpuIDWord1 m132 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpuIDWord0 m131 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu1kHzAvg m67 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu1HzMin m128 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu10HzAvg m66 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_busbarTemp m64 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_powerStageSafeState m50 : 13|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_usmState m38 : 12|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_gateDriveState m50 : 10|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_veMassInvRaw m41 : 8|12@1+ (1e-07,0.0001) [0.0001|0.0005] "1/kg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqScaleDifferential m35 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_tqSatThermal m39 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_systemStack m68 : 8|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_statorEndWindingTemp m72 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_ssmState m38 : 8|4@1+ (1,0) [0|8] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_soptTimeToTrip m49 : 8|8@1+ (0.05,0) [0|10] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rsScale m34 : 8|8@1+ (0.01,0) [0|2.55] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rotorOffsetLearningState m63 : 8|4@1+ (1,0) [0|9] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_rotorOffsetEst m43 : 8|12@1- (0.01,0) [-20|20] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_resolverOffsetCos m48 : 8|8@1+ (0.015,0) [0|3.3] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatDischargeCurrent m40 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_pwrSatChargeCurrent m42 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_phaseOutBusbarTemp m70 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_oilPumpMotorSpeed m46 : 8|8@1+ (40,0) [0|10200] "RPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_offsetB m33 : 8|8@1- (0.1,0) [-12.8|12.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_offsetA m32 : 8|8@1- (0.1,0) [-12.8|12.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_motorType m128 : 8|6@1+ (1,0) [0|32] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_lmScale m36 : 8|8@1+ (0.004,0) [0|1.02] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_hwFaultCount m69 : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_gateDriveSupplyState m50 : 8|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_gainScale m37 : 8|8@1+ (0.01,0) [0|2.55] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_dcCapTemp m64 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu1kHzMin m67 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_cpu10HzMin m66 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIF_debugSelector M : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+BO_ 2005 ID7D5DIR_debug: 8 DriveInverter_ECU
+ SG_ DIR_brakeSwitchNC m42 : 63|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_brakeSwitchNO m42 : 62|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqScaleShift m40 : 56|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatMinBusVoltage m39 : 56|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_posDcBusbarTemp m70 : 56|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_immobilizerStack m68 : 56|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_xcpStack m68 : 48|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_wasteCurrentLimit m41 : 48|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqScaleMaxMotorSpeed m40 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_torquePerAmp m33 : 48|16@1+ (0.0001,0) [0|6.5535] "Nm/A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_systemTorqueCommand m35 : 48|16@1- (0.035,0) [-1146.88|1146.85] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverErrorRmsSquared m52 : 48|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatMaxBusVoltage m39 : 48|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwmState m63 : 48|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_peakFlux m36 : 48|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_negDcBusbarTemp m70 : 48|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorV m34 : 48|16@1+ (2e-05,0) [0|1.3107] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorIC m32 : 48|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorIBavg m38 : 48|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_module10HzStack m66 : 48|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_magnetTempEst m47 : 48|8@1+ (1,-40) [-40|180] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_internalAngleFilt m37 : 48|16@1+ (0.0003,0) [0|8] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpuIDWord3 m132 : 48|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverClaMIA m48 : 43|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverNoPhaseLock m48 : 42|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverNoCarrier m48 : 41|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_udsStack m68 : 40|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqSatUiRegenTorque m40 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqSatMotorCurrent m39 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorTemp2 m64 : 40|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_soptMaxCurrentMagSqrd m49 : 40|16@1+ (100,0) [0|6553500] "A2"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverSinFiltered m52 : 40|8@1- (0.01,0) [-1|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverReady m48 : 40|1@1+ (1,0) [0|1] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_loadAngle m42 : 40|16@1- (0.0003,0) [-4|4] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_hvDcCableTemp m70 : 40|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu10msMin m66 : 40|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_controlStack m67 : 40|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqSatUiDriveTorque m40 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqSatMotorVoltage m39 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorVQFiltered m63 : 32|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorVD m36 : 32|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorTemp1 m64 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorIQfdb m34 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorIDfdb m33 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorFluxFdb m35 : 32|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverCosFiltered m52 : 32|8@1- (0.01,0) [-1|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverCommonGain m48 : 32|8@1+ (0.025,0) [0|5] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPressureExpectedMin m46 : 32|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorIB m32 : 32|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorIAavg m38 : 32|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_loadAngleMargin m37 : 32|16@1- (0.0003,0) [-4|4] "rad"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_llrScale m42 : 32|8@1+ (0.015,0) [0|3.825] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_eepromStack m68 : 32|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_driveUnitOdometer m69 : 32|32@1+ (10,0) [0|42949700000] "rev"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_dcLinkCapTemp m70 : 32|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_dcCableHeat m47 : 32|16@1+ (0.001,0) [0|65.535] "kA2s"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_currentLimit m41 : 32|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_crc m131 : 32|32@1+ (1,0) [0|4294970000] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpuIDWord2 m132 : 32|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu20kHzAvg m67 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu100HzAvg m66 : 32|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tcMinRequest m40 : 24|8@1+ (5,0) [0|1275] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_soptTimeToOff m49 : 24|11@1+ (0.05,0) [0|100] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverSinRmsSquared m52 : 24|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverPhaseOffset m48 : 24|8@1+ (0.1,7.5) [7.5|32.5] "us"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatMaxRegenPower m39 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_phaseOutLugTemp m70 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pcsTemp m64 : 24|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPressureEstimateMax m46 : 24|8@1+ (2,0) [0|500] "kPa"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_llsScale m42 : 24|8@1+ (0.004,0) [0|1.02] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_decodeHardwareStack m68 : 24|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu20kHzMin m67 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu1HzAvg m128 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu100HzMin m66 : 24|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_veResForce m41 : 20|12@1- (0.0005,0) [-1.024|1.0235] "G"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rotorOffsetMean m43 : 20|12@1- (0.01,0) [-20|20] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tcMaxRequest m40 : 16|8@1+ (5,0) [0|1275] "Nm"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_sysHeatPowerOptimal m50 : 16|8@1+ (0.08,0) [0|20] "kW"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorVQ m36 : 16|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorVDFiltered m63 : 16|16@1- (4e-05,0) [-1.31072|1.31068] "mindex"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorIQref m34 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorIDref m33 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorFluxRef m35 : 16|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_soptTripDelay m49 : 16|8@1+ (0.05,0) [0|10] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rotorMaxMagnetTemp m72 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rotorFlux m47 : 16|16@1+ (0.0001,0) [0|6.5535] "Wb"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverOffsetSin m48 : 16|8@1+ (0.015,0) [0|3.3] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverCosRmsSquared m52 : 16|8@1+ (0.005,0) [0|1] "1"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatMaxDischargePower m39 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_phaseOutBusbarWeldTemp m70 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_peakIQref m38 : 16|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpPhaseVoltage m46 : 16|8@1+ (0.1,0) [0|25.4] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorIA m32 : 16|16@1+ (0.1,0) [0|6553.5] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_idleStack m68 : 16|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_fluxState m42 : 16|4@1+ (1,0) [0|10] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_dcCableCurrentEst m37 : 16|16@1- (0.1,0) [-3276.8|3276.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpuIDWord1 m132 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpuIDWord0 m131 : 16|16@1+ (1,0) [0|65535] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu1kHzAvg m67 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu1HzMin m128 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu10HzAvg m66 : 16|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_busbarTemp m64 : 16|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_powerStageSafeState m50 : 13|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_usmState m38 : 12|3@1+ (1,0) [0|7] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_gateDriveState m50 : 10|3@1+ (1,0) [0|4] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_veMassInvRaw m41 : 8|12@1+ (1e-07,0.0001) [0.0001|0.0005] "1/kg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqScaleDifferential m35 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_tqSatThermal m39 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_systemStack m68 : 8|8@1+ (0.4,0) [0|100] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_statorEndWindingTemp m72 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_ssmState m38 : 8|4@1+ (1,0) [0|8] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_soptTimeToTrip m49 : 8|8@1+ (0.05,0) [0|10] "ms"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rsScale m34 : 8|8@1+ (0.01,0) [0|2.55] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rotorOffsetLearningState m63 : 8|4@1+ (1,0) [0|9] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_rotorOffsetEst m43 : 8|12@1- (0.01,0) [-20|20] "deg"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_resolverOffsetCos m48 : 8|8@1+ (0.015,0) [0|3.3] "V"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatDischargeCurrent m40 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_pwrSatChargeCurrent m42 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_phaseOutBusbarTemp m70 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_oilPumpMotorSpeed m46 : 8|8@1+ (40,0) [0|10200] "RPM"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_offsetB m33 : 8|8@1- (0.1,0) [-12.8|12.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_offsetA m32 : 8|8@1- (0.1,0) [-12.8|12.7] "A"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_motorType m128 : 8|6@1+ (1,0) [0|32] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_lmScale m36 : 8|8@1+ (0.004,0) [0|1.02] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_hwFaultCount m69 : 8|4@1+ (1,0) [0|15] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_gateDriveSupplyState m50 : 8|2@1+ (1,0) [0|3] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_gainScale m37 : 8|8@1+ (0.01,0) [0|2.55] "scale"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_dcCapTemp m64 : 8|8@1+ (1,-40) [-40|215] "C"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu1kHzMin m67 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_cpu10HzMin m66 : 8|8@1+ (0.4,0) [0|102] "%"  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+ SG_ DIR_debugSelector M : 0|8@1+ (1,0) [0|255] ""  BMS_ECU,ThermalCtrl_ECU,Gateway_ECU
+
+
+
+
+CM_ SG_ 264 DIR_axleSpeed "Rear Axle Speed";
+CM_ SG_ 264 DIR_torqueActual "Rear Axle Torque";
+CM_ SG_ 264 DIR_torqueCommand "Rear Axle Torque Request";
+CM_ SG_ 280 DI_tractionControlMode "Traction Control Mode";
+CM_ SG_ 280 DI_accelPedalPos "Pedal Position";
+CM_ SG_ 280 DI_regenLight "Regen Brake";
+CM_ SG_ 280 DI_gear "Gear";
+CM_ SG_ 280 DI_brakePedalState "Brake Pedal";
+CM_ SG_ 294 RearMotorCurrent126 "Rear Motor Current";
+CM_ SG_ 294 RearHighVoltage126 "Rear Motor Voltage";
+CM_ SG_ 340 RAWTorqueRear154 "Rear Torque Old, Axle torque 2 with 9/1 gearing";
+CM_ SG_ 421 FrontMotorCurrent1A5 "Front Motor Current";
+CM_ SG_ 421 FrontHighVoltage1A5 "Front Motor Voltage";
+CM_ SG_ 468 RAWTorqueFront1D4 "Front Torque Old, Axle torque 2 with 9/1 gearing";
+CM_ SG_ 469 FrontTorque1D5 "Front Motor Torque";
+CM_ SG_ 469 FrontTorqueRequest1D5 "Front Motor Torque Request";
+CM_ SG_ 472 RearTorque1D8 "Rear Motor Torque";
+CM_ SG_ 472 RearTorqueRequest1D8 "Rear Motor Torque Request";
+CM_ SG_ 390 DIF_axleSpeed "Front Axle Speed";
+CM_ SG_ 390 DIF_torqueActual "Front Axle Torque";
+CM_ SG_ 390 DIF_torqueCommand "Front Axle Torque Request";
+CM_ SG_ 599 DI_uiSpeedUnits "Speed Units, 0-mph 1-kph";
+CM_ SG_ 599 DI_uiSpeed "UI Speed";
+CM_ SG_ 599 DI_vehicleSpeed "Vehicle Speed, .05 -25 for mph";
+CM_ SG_ 614 RearPowerLimit266 "Rear Power Limit, approx offset Orig scale 1";
+CM_ SG_ 614 RearHeatPower266 "Rear Waste Heat Power";
+CM_ SG_ 614 RearPower266 "Rear Motor Power";
+CM_ SG_ 615 DI_gradeEst "Estimated Grade";
+CM_ SG_ 615 DI_mass "Estimated Mass";
+CM_ SG_ 616 SystemRegenPowerMax268 "Max Regen Power";
+CM_ SG_ 616 SystemDrivePowerMax268 "Max Drive Power";
+CM_ SG_ 616 SystemHeatPower268 "System Waste Heat Power";
+CM_ SG_ 616 SystemHeatPowerMax268 "System Max Waste Heat Power";
+CM_ SG_ 741 FrontPowerLimit2E5 "Front Power Limit, approx offset Orig scale 1";
+CM_ SG_ 741 FrontHeatPower2E5 "Front Waste Heat Power";
+CM_ SG_ 741 FrontPower2E5 "Front Motor Power";
+CM_ SG_ 789 RearTempStator315 "Rear Stator Temp";
+CM_ SG_ 822 DriveRegenRating336 "Regen Rating";
+CM_ SG_ 822 DrivePowerRating336 "Power Rating";
+CM_ SG_ 886 TempStator376 "Front Stator Temp";
+CM_ BO_ 917 "swapped with 396 in old firmware";
+CM_ BO_ 918 "swapped with 395 in old firmware";
+CM_ BO_ 1879 "swapped with 7D5 in old firmware";
+CM_ BO_ 2005 "swapped with 757 in old firmware";
+BA_DEF_ BO_  "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_  "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 264 10;
+BA_ "GenMsgCycleTime" BO_ 280 10;
+BA_ "GenMsgCycleTime" BO_ 294 100;
+BA_ "GenMsgCycleTime" BO_ 340 10;
+BA_ "GenMsgCycleTime" BO_ 468 10;
+BA_ "GenMsgCycleTime" BO_ 599 20;
+BA_ "GenMsgCycleTime" BO_ 614 10;
+BA_ "GenMsgCycleTime" BO_ 616 100;
+BA_ "GenMsgCycleTime" BO_ 741 1000;
+BA_ "GenMsgCycleTime" BO_ 822 1000;
+BA_ "GenMsgCycleTime" BO_ 886 1000;
+VAL_ 264 DIR_slavePedalPos 255 "SNA" ;
+VAL_ 264 DIR_axleSpeed 32768 "SNA" ;
+VAL_ 264 DIR_torqueActual 4096 "SNA" ;
+VAL_ 264 DIR_torqueCommand 4096 "SNA" ;
+VAL_ 280 DI_trackModeState 1 "TRACK_MODE_AVAILABLE" 2 "TRACK_MODE_ON" 0 "TRACK_MODE_UNAVAILABLE" ;
+VAL_ 280 DI_keepDrivePowerStateRequest 1 "KEEP_ALIVE" 0 "NO_REQUEST" ;
+VAL_ 280 DI_epbRequest 0 "DI_EPBREQUEST_NO_REQUEST" 1 "DI_EPBREQUEST_PARK" 2 "DI_EPBREQUEST_UNPARK" ;
+VAL_ 280 DI_tractionControlMode 6 "Offroad Assist" 5 "Dyno Mode" 4 "Rolls Mode" 3 "Dev2" 2 "Dev1" 1 "Slip Start" 0 "Standard" ;
+VAL_ 280 DI_accelPedalPos 255 "SNA" ;
+VAL_ 280 DI_immobilizerState 2 "DI_IMM_STATE_AUTHENTICATING" 3 "DI_IMM_STATE_DISARMED" 6 "DI_IMM_STATE_FAULT" 4 "DI_IMM_STATE_IDLE" 0 "DI_IMM_STATE_INIT_SNA" 1 "DI_IMM_STATE_REQUEST" 5 "DI_IMM_STATE_RESET" ;
+VAL_ 280 DI_gear 4 "DI_GEAR_D" 0 "DI_GEAR_INVALID" 3 "DI_GEAR_N" 1 "DI_GEAR_P" 2 "DI_GEAR_R" 7 "DI_GEAR_SNA" ;
+VAL_ 280 DI_brakePedalState 2 "INVALID" 0 "OFF" 1 "ON" ;
+VAL_ 280 DI_systemState 4 "DI_SYS_ABORT" 5 "DI_SYS_ENABLE" 3 "DI_SYS_FAULT" 1 "DI_SYS_IDLE" 2 "DI_SYS_STANDBY" 0 "DI_SYS_UNAVAILABLE" ;
+VAL_ 280 DI_driveBlocked 1 "DRIVE_BLOCKED_FRUNK" 0 "DRIVE_BLOCKED_NONE" 2 "DRIVE_BLOCKED_PROX" ;
+VAL_ 294 DIR_vBatQF 0 "NOT_QUALIFIED" 1 "QUALIFIED" ;
+VAL_ 421 DIF_vBatQF 0 "NOT_QUALIFIED" 1 "QUALIFIED" ;
+VAL_ 390 DIF_slavePedalPos 255 "SNA" ;
+VAL_ 390 DIF_axleSpeed 32768 "SNA" ;
+VAL_ 390 DIF_torqueActual 4096 "SNA" ;
+VAL_ 390 DIF_torqueCommand 4096 "SNA" ;
+VAL_ 553 GearLeverPosition229 4 "Full Up" 3 "Half Up" 2 "Full Down" 1 "Half Down" 0 "Center" ;
+VAL_ 599 DI_uiSpeedHighSpeed 511 "DI_UI_HIGH_SPEED_SNA" ;
+VAL_ 599 DI_uiSpeedUnits 1 "DI_SPEED_KPH" 0 "DI_SPEED_MPH" ;
+VAL_ 599 DI_uiSpeed 511 "DI_UI_SPEED_SNA" ;
+VAL_ 599 DI_vehicleSpeed 4095 "SNA" ;
+VAL_ 615 DI_massConfidence 1 "MASS_CONFIDED" 0 "MASS_NOT_CONFIDED" ;
+VAL_ 615 DI_relativeTireTreadDepth 32 "SNA" ;
+VAL_ 615 DI_trailerDetected 1 "TRAILER_DETECTED" 0 "TRAILER_NOT_DETECTED" ;
+VAL_ 615 DI_tireFitment 3 "FITMENT_SNA" 0 "FITMENT_SQUARE" 1 "FITMENT_STAGGERED" ;
+VAL_ 616 DI_primaryUnitSiliconType 1 "IGBT" 0 "MOSFET" ;
+VAL_ 694 DI_ptcStateUI 0 "FAULTED" 1 "BACKUP" 2 "ON" 3 "SNA" ;
+VAL_ 694 DI_tractionControlModeUI 0 "NORMAL" 1 "SLIP_START" 2 "DEV_MODE_1" 3 "DEV_MODE_2" 4 "ROLLS_MODE" 5 "DYNO_MODE" 6 "OFFROAD_ASSIST" ;
+VAL_ 789 DIR_inverterTQF 0 "INVERTERT_INIT" 1 "INVERTERT_IRRATIONAL" 2 "INVERTERT_RATIONAL" 3 "INVERTERT_UNKNOWN" ;
+VAL_ 820 UI_stoppingMode 1 "CREEP" 2 "HOLD" 0 "STANDARD" ;
+VAL_ 820 UI_wasteModeRegenLimit 3 "MAX_REGEN_CURRENT_0A" 2 "MAX_REGEN_CURRENT_10A" 1 "MAX_REGEN_CURRENT_30A" 0 "MAX_REGEN_CURRENT_MAX" ;
+VAL_ 820 UI_wasteMode 2 "WASTE_TYPE_FULL" 0 "WASTE_TYPE_NONE" 1 "WASTE_TYPE_PARTIAL" ;
+VAL_ 820 UI_motorOnMode 1 "MOTORONMODE_FRONT_ONLY" 0 "MOTORONMODE_NORMAL" 2 "MOTORONMODE_REAR_ONLY" ;
+VAL_ 820 UI_limitMode 2 "LIMIT_FACTORY" 0 "LIMIT_NORMAL" 3 "LIMIT_SERVICE" 1 "LIMIT_VALET" ;
+VAL_ 820 UI_speedLimit 255 "SNA" ;
+VAL_ 820 UI_closureConfirmed 1 "CONFIRMED_FRUNK" 0 "CONFIRMED_NONE" 2 "CONFIRMED_PROX" ;
+VAL_ 820 UI_systemTorqueLimit 63 "SNA" ;
+VAL_ 820 UI_pedalMap 0 "CHILL" 2 "PERFORMANCE" 1 "SPORT" ;
+VAL_ 820 UI_systemPowerLimit 31 "SNA" ;
+VAL_ 821 DIR_FPGA_version 254 "FPGA_VERSION_LOCAL_BUILD" 255 "FPGA_VERSION_SNA" ;
+VAL_ 821 DIR_hardwareId 252 "CONFIGURABLE_HWID_PLACEHOLDER" ;
+VAL_ 821 DIR_oilPumpBuildType 2 "INFO_LOCAL_BUILD" 4 "INFO_MFG_BUILD" 1 "INFO_PLATFORM_BUILD" 3 "INFO_TRACEABLE_CI_BUILD" 0 "INFO_UNKNOWN_BUILD" ;
+VAL_ 821 DIR_buildType 2 "INFO_LOCAL_BUILD" 4 "INFO_MFG_BUILD" 1 "INFO_PLATFORM_BUILD" 3 "INFO_TRACEABLE_CI_BUILD" 0 "INFO_UNKNOWN_BUILD" ;
+VAL_ 821 DIR_infoIndex 13 "DI_INFO_APP_CRC" 17 "DI_INFO_APP_GITHASH" 15 "DI_INFO_BOOTLOADER_CRC" 18 "DI_INFO_BOOTLOADER_GITHASH" 14 "DI_INFO_BOOTLOADER_SVN" 10 "DI_INFO_BUILD_HWID_COMPONENTID" 0 "DI_INFO_DEPRECATED_0" 1 "DI_INFO_DEPRECATED_1" 2 "DI_INFO_DEPRECATED_2" 3 "DI_INFO_DEPRECATED_3" 4 "DI_INFO_DEPRECATED_4" 5 "DI_INFO_DEPRECATED_5" 6 "DI_INFO_DEPRECATED_6" 7 "DI_INFO_DEPRECATED_7" 8 "DI_INFO_DEPRECATED_8" 9 "DI_INFO_DEPRECATED_9" 255 "DI_INFO_END" 11 "DI_INFO_PCBAID_ASSYID_USAGEID" 16 "DI_INFO_SUBCOMPONENT" 23 "DI_INFO_SUBCOMPONENT2" 31 "DI_INFO_SUBCOMPONENT_GITHASH" 20 "DI_INFO_UDS_PROTOCOL_BOOTCRC" 19 "DI_INFO_VERSION_DEPRECATED" ;
+VAL_ 822 DI_performancePackage 0 "BASE" 3 "BASE_PLUS" 1 "PERFORMANCE" 4 "SNA" ;
+VAL_ 886 DIF_inverterTQF 0 "INVERTERT_INIT" 1 "INVERTERT_IRRATIONAL" 2 "INVERTERT_RATIONAL" 3 "INVERTERT_UNKNOWN" ;
+VAL_ 917 DIR_oilPumpFluidTQF 1 "OIL_PUMP_FLUIDT_HIGH_CONFIDENCE" 0 "OIL_PUMP_FLUIDT_LOW_CONFIDENCE" ;
+VAL_ 917 DIR_oilPumpState 2 "OIL_PUMP_COLD_STARTUP" 1 "OIL_PUMP_ENABLE" 6 "OIL_PUMP_FAULTED" 7 "OIL_PUMP_SNA" 0 "OIL_PUMP_STANDBY" ;
+VAL_ 918 FrontOilPumpState396 7 "OIL_PUMP_SNA" 6 "OIL_PUMP_FAULTED" 2 "OIL_PUMP_COLD_STARTUP" 1 "OIL_PUMP_ENABLE" 0 "OIL_PUMP_STANDBY" ;
+VAL_ 1366 DIF_IGBTJunctTemp 255 "SNA" ;
+VAL_ 1493 DI_IGBTJunctTemp 255 "SNA" ;
+VAL_ 1622 DIF_FPGA_version 254 "FPGA_VERSION_LOCAL_BUILD" 255 "FPGA_VERSION_SNA" ;
+VAL_ 1622 DIF_hardwareId 252 "CONFIGURABLE_HWID_PLACEHOLDER" ;
+VAL_ 1622 DIF_oilPumpBuildType 2 "INFO_LOCAL_BUILD" 4 "INFO_MFG_BUILD" 1 "INFO_PLATFORM_BUILD" 3 "INFO_TRACEABLE_CI_BUILD" 0 "INFO_UNKNOWN_BUILD" ;
+VAL_ 1622 DIF_buildType 2 "INFO_LOCAL_BUILD" 4 "INFO_MFG_BUILD" 1 "INFO_PLATFORM_BUILD" 3 "INFO_TRACEABLE_CI_BUILD" 0 "INFO_UNKNOWN_BUILD" ;
+VAL_ 1622 DIF_infoIndex 13 "DI_INFO_APP_CRC" 17 "DI_INFO_APP_GITHASH" 15 "DI_INFO_BOOTLOADER_CRC" 18 "DI_INFO_BOOTLOADER_GITHASH" 14 "DI_INFO_BOOTLOADER_SVN" 10 "DI_INFO_BUILD_HWID_COMPONENTID" 0 "DI_INFO_DEPRECATED_0" 1 "DI_INFO_DEPRECATED_1" 2 "DI_INFO_DEPRECATED_2" 3 "DI_INFO_DEPRECATED_3" 4 "DI_INFO_DEPRECATED_4" 5 "DI_INFO_DEPRECATED_5" 6 "DI_INFO_DEPRECATED_6" 7 "DI_INFO_DEPRECATED_7" 8 "DI_INFO_DEPRECATED_8" 9 "DI_INFO_DEPRECATED_9" 255 "DI_INFO_END" 11 "DI_INFO_PCBAID_ASSYID_USAGEID" 16 "DI_INFO_SUBCOMPONENT" 23 "DI_INFO_SUBCOMPONENT2" 31 "DI_INFO_SUBCOMPONENT_GITHASH" 20 "DI_INFO_UDS_PROTOCOL_BOOTCRC" 19 "DI_INFO_VERSION_DEPRECATED" ;
+VAL_ 1879 DIF_pwmState 1 "PWMSTATE_DPWM2" 2 "PWMSTATE_OPWM1" 3 "PWMSTATE_OPWM2" 0 "PWMSTATE_SVPWM" ;
+VAL_ 1879 DIF_magnetTempEst 0 "SNA" ;
+VAL_ 1879 DIF_oilPumpPressureExpectedMin 255 "SNA" ;
+VAL_ 1879 DIF_tcMinRequest 255 "SNA" ;
+VAL_ 1879 DIF_oilPumpPressureEstimateMax 255 "SNA" ;
+VAL_ 1879 DIF_tcMaxRequest 255 "SNA" ;
+VAL_ 1879 DIF_oilPumpPhaseVoltage 255 "SNA" ;
+VAL_ 1879 DIF_fluxState 5 "DI_FLUXSTATE_ENABLED" 9 "DI_FLUXSTATE_FAULT" 4 "DI_FLUXSTATE_FLUX_DOWN" 3 "DI_FLUXSTATE_FLUX_UP" 6 "DI_FLUXSTATE_ICONTROL" 2 "DI_FLUXSTATE_STANDBY" 0 "DI_FLUXSTATE_START" 10 "DI_FLUXSTATE_STATIONARY_WASTE" 1 "DI_FLUXSTATE_TEST" 7 "DI_FLUXSTATE_VCONTROL" ;
+VAL_ 1879 DIF_powerStageSafeState 2 "PSTG_SAFESTATE_3PS_HIGH" 3 "PSTG_SAFESTATE_3PS_LOW" 1 "PSTG_SAFESTATE_ALL_OFF" 0 "PSTG_SAFESTATE_NONE" ;
+VAL_ 1879 DIF_usmState 3 "USM_STATE_ABORT" 4 "USM_STATE_ENABLE" 5 "USM_STATE_FAULT" 2 "USM_STATE_RETRY" 1 "USM_STATE_STANDBY" 0 "USM_STATE_START" 6 "USM_STATE_UNAVAILABLE" 7 "USM_STATE_WAIT_FOR_RETRY" ;
+VAL_ 1879 DIF_gateDriveState 3 "PSTG_GD_STATE_CONFIGURED" 2 "PSTG_GD_STATE_CONFIGURING" 0 "PSTG_GD_STATE_INIT" 4 "PSTG_GD_STATE_NOT_CONFIGURED" 1 "PSTG_GD_STATE_SELFTEST" ;
+VAL_ 1879 DIF_ssmState 5 "SSM_STATE_ABORT" 4 "SSM_STATE_ENABLE" 8 "SSM_STATE_FAULT" 2 "SSM_STATE_IDLE" 7 "SSM_STATE_RETRY" 3 "SSM_STATE_STANDBY" 0 "SSM_STATE_START" 1 "SSM_STATE_UNAVAILABLE" 6 "SSM_STATE_WAIT_FOR_RETRY" ;
+VAL_ 1879 DIF_rotorOffsetLearningState 9 "ROL_NUM_STATES" 2 "ROL_STATE_ACCELERATE" 5 "ROL_STATE_CORRECT" 8 "ROL_STATE_DONE" 0 "ROL_STATE_INIT" 4 "ROL_STATE_MEASURE" 3 "ROL_STATE_SHIFT" 6 "ROL_STATE_VERIFY" 1 "ROL_STATE_WAIT" 7 "ROL_STATE_WRITE" ;
+VAL_ 1879 DIF_motorType 8 "DI_MOTOR_F1A" 10 "DI_MOTOR_F1AC" 11 "DI_MOTOR_F2AB" 12 "DI_MOTOR_F2AC" 13 "DI_MOTOR_F2AD" 14 "DI_MOTOR_F2AE" 26 "DI_MOTOR_F2AE_AL" 15 "DI_MOTOR_F2APMSRM" 17 "DI_MOTOR_IM100A" 19 "DI_MOTOR_IM100B" 22 "DI_MOTOR_IM130C" 24 "DI_MOTOR_IM130D" 25 "DI_MOTOR_IM130D_AL" 27 "DI_MOTOR_IM130D_AL_POSCO" 20 "DI_MOTOR_IM216A" 3 "DI_MOTOR_M7M3" 4 "DI_MOTOR_M7M4" 5 "DI_MOTOR_M7M5" 7 "DI_MOTOR_M7M6" 6 "DI_MOTOR_M8A" 16 "DI_MOTOR_PM216A" 18 "DI_MOTOR_PM216B" 21 "DI_MOTOR_PM216C" 30 "DI_MOTOR_PM216CSR" 31 "DI_MOTOR_PM216CSR_N42" 23 "DI_MOTOR_PM216D" 32 "DI_MOTOR_PM228B" 28 "DI_MOTOR_PM275B" 29 "DI_MOTOR_PM350B" 1 "DI_MOTOR_ROADSTER_BASE" 2 "DI_MOTOR_ROADSTER_SPORT" 0 "DI_MOTOR_SNA" 9 "DI_MOTOR_SSR1A" ;
+VAL_ 1879 DIF_gateDriveSupplyState 0 "PSTG_GD_SUPPLY_DOWN" 3 "PSTG_GD_SUPPLY_FALLING" 1 "PSTG_GD_SUPPLY_RISING" 2 "PSTG_GD_SUPPLY_UP" ;
+VAL_ 2005 DIR_pwmState 1 "PWMSTATE_DPWM2" 2 "PWMSTATE_OPWM1" 3 "PWMSTATE_OPWM2" 0 "PWMSTATE_SVPWM" ;
+VAL_ 2005 DIR_magnetTempEst 0 "SNA" ;
+VAL_ 2005 DIR_oilPumpPressureExpectedMin 255 "SNA" ;
+VAL_ 2005 DIR_tcMinRequest 255 "SNA" ;
+VAL_ 2005 DIR_oilPumpPressureEstimateMax 255 "SNA" ;
+VAL_ 2005 DIR_tcMaxRequest 255 "SNA" ;
+VAL_ 2005 DIR_oilPumpPhaseVoltage 255 "SNA" ;
+VAL_ 2005 DIR_fluxState 5 "DI_FLUXSTATE_ENABLED" 9 "DI_FLUXSTATE_FAULT" 4 "DI_FLUXSTATE_FLUX_DOWN" 3 "DI_FLUXSTATE_FLUX_UP" 6 "DI_FLUXSTATE_ICONTROL" 2 "DI_FLUXSTATE_STANDBY" 0 "DI_FLUXSTATE_START" 10 "DI_FLUXSTATE_STATIONARY_WASTE" 1 "DI_FLUXSTATE_TEST" 7 "DI_FLUXSTATE_VCONTROL" ;
+VAL_ 2005 DIR_powerStageSafeState 2 "PSTG_SAFESTATE_3PS_HIGH" 3 "PSTG_SAFESTATE_3PS_LOW" 1 "PSTG_SAFESTATE_ALL_OFF" 0 "PSTG_SAFESTATE_NONE" ;
+VAL_ 2005 DIR_usmState 3 "USM_STATE_ABORT" 4 "USM_STATE_ENABLE" 5 "USM_STATE_FAULT" 2 "USM_STATE_RETRY" 1 "USM_STATE_STANDBY" 0 "USM_STATE_START" 6 "USM_STATE_UNAVAILABLE" 7 "USM_STATE_WAIT_FOR_RETRY" ;
+VAL_ 2005 DIR_gateDriveState 3 "PSTG_GD_STATE_CONFIGURED" 2 "PSTG_GD_STATE_CONFIGURING" 0 "PSTG_GD_STATE_INIT" 4 "PSTG_GD_STATE_NOT_CONFIGURED" 1 "PSTG_GD_STATE_SELFTEST" ;
+VAL_ 2005 DIR_ssmState 5 "SSM_STATE_ABORT" 4 "SSM_STATE_ENABLE" 8 "SSM_STATE_FAULT" 2 "SSM_STATE_IDLE" 7 "SSM_STATE_RETRY" 3 "SSM_STATE_STANDBY" 0 "SSM_STATE_START" 1 "SSM_STATE_UNAVAILABLE" 6 "SSM_STATE_WAIT_FOR_RETRY" ;
+VAL_ 2005 DIR_rotorOffsetLearningState 9 "ROL_NUM_STATES" 2 "ROL_STATE_ACCELERATE" 5 "ROL_STATE_CORRECT" 8 "ROL_STATE_DONE" 0 "ROL_STATE_INIT" 4 "ROL_STATE_MEASURE" 3 "ROL_STATE_SHIFT" 6 "ROL_STATE_VERIFY" 1 "ROL_STATE_WAIT" 7 "ROL_STATE_WRITE" ;
+VAL_ 2005 DIR_motorType 8 "DI_MOTOR_F1A" 10 "DI_MOTOR_F1AC" 11 "DI_MOTOR_F2AB" 12 "DI_MOTOR_F2AC" 13 "DI_MOTOR_F2AD" 14 "DI_MOTOR_F2AE" 26 "DI_MOTOR_F2AE_AL" 15 "DI_MOTOR_F2APMSRM" 17 "DI_MOTOR_IM100A" 19 "DI_MOTOR_IM100B" 22 "DI_MOTOR_IM130C" 24 "DI_MOTOR_IM130D" 25 "DI_MOTOR_IM130D_AL" 27 "DI_MOTOR_IM130D_AL_POSCO" 20 "DI_MOTOR_IM216A" 3 "DI_MOTOR_M7M3" 4 "DI_MOTOR_M7M4" 5 "DI_MOTOR_M7M5" 7 "DI_MOTOR_M7M6" 6 "DI_MOTOR_M8A" 16 "DI_MOTOR_PM216A" 18 "DI_MOTOR_PM216B" 21 "DI_MOTOR_PM216C" 30 "DI_MOTOR_PM216CSR" 31 "DI_MOTOR_PM216CSR_N42" 23 "DI_MOTOR_PM216D" 32 "DI_MOTOR_PM228B" 28 "DI_MOTOR_PM275B" 29 "DI_MOTOR_PM350B" 1 "DI_MOTOR_ROADSTER_BASE" 2 "DI_MOTOR_ROADSTER_SPORT" 0 "DI_MOTOR_SNA" 9 "DI_MOTOR_SSR1A" ;
+VAL_ 2005 DIR_gateDriveSupplyState 0 "PSTG_GD_SUPPLY_DOWN" 3 "PSTG_GD_SUPPLY_FALLING" 1 "PSTG_GD_SUPPLY_RISING" 2 "PSTG_GD_SUPPLY_UP" ;
+
+
+

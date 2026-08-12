@@ -24,10 +24,17 @@ Model3/
 │   ├── bus_load_core_messages.py
 │   ├── bus_load_real_measurement.py
 │   └── bus_load_sensitivity.py
-└── delay_analysis/
-    ├── delay_analysis.py
-    ├── CAN.asc
-    └── Eth.asc
+├── delay_analysis/
+│   ├── delay_analysis.py
+│   ├── CAN.asc
+│   └── Eth.asc
+└── simulink/
+    ├── CANBusMinTest.slx             # Simulink model (Distributed_Architecture,
+    │                                  # Centralized_Architecture, Shared_Stimulus)
+    ├── Verify_key_metrics.m          # post-simulation verification script
+    ├── Model3_Battery.dbc
+    ├── Model3_Drive.dbc
+    └── Model3_Thermal.dbc
 ```
 
 ---
@@ -389,10 +396,43 @@ All results print to the terminal — no CSV or image files are produced:
 
 ---
 
+## 5. simulink — Distributed vs. Centralized Architecture Modeling & Comparison
+
+### Dependencies
+
+MATLAB with Simulink and Stateflow (developed on MATLAB with Vehicle Network Toolbox for CAN communication blocks). No command-line pipeline — this module is run interactively inside MATLAB/Simulink.
+
+### What's in `CANBusMinTest.slx`
+
+The model contains two parallel architectures modeling the same causal chain (battery anomaly → thermal response → torque derate), sharing the same external stimulus source, the same core state-machine logic per domain, and the same Stateflow-based implementation style — the only variable between them is **how domains exchange data**:
+
+- **`Distributed_Architecture`** — three independent Stateflow charts (Battery / Thermal / Drive), communicating over a virtual CAN bus (Pack/Transmit/Receive/Unpack), each domain reading the bus at its own sampling period.
+- **`Centralized_Architecture`** — a single Stateflow chart with an AND-parallel decomposition into three branches (`ExecutionOrder` 1/2/3), sharing domain data via Local variables with zero communication delay, modeling a central-compute platform's single execution cadence instead of a domain-controller topology.
+
+### How to run it
+
+1. Open `CANBusMinTest.slx` in Simulink and run the simulation (both architectures execute in the same run).
+2. Run `Verify_key_metrics.m` afterward to check the simulation output against known reference values (hard-cutoff `Opening` state duration, `bmsContactorState` trigger timing across both architectures).
+
+### Key findings
+
+- **State-machine correctness**: both architectures produce an identical, exact 200ms `HardCutoff.Opening` duration and an identical steady-state `targetPower` (40.0000) — confirming the centralized architecture's AND-parallel restructuring and 10ms-cadence parameter rescaling preserve the original logic exactly.
+- **Response determinism — the core finding**: across 11 independent repeated simulation runs, the centralized architecture's `bmsContactorState` (hard-cutoff trigger) reaches the Thermal domain at an identical, fully reproducible **80.500s** every time (zero variance). The distributed architecture's same signal lands anywhere in a **0–110ms, 10ms-grid** delay window depending on the run — not just slower, but *unpredictably* so.
+- **Root cause isolated via controlled variable testing**: varying the solver step size (10ms→5ms) left the delay unchanged (ruling out simulation resolution as the cause); changing the CAN Receive block's own sampling period (10ms→100ms) shifted the delay by exactly the same amount (confirming the receiving domain's own sampling cadence — not the message's bus broadcast period — is what determines the delay). This isolates the delay's physical source to an inherent synchronization cost of any sampled, discrete-event distributed architecture, one the centralized architecture's single execution sequence eliminates by design.
+
+### Known limitations (honestly disclosed, not folded into the results above)
+
+- Stateflow's embedded random-walk function (`RandomWalkBoundedD`, used by the Drive branch) reproduces an identical random sequence across independent `sim()` calls — confirmed not caused by MATLAB's global `rng` state, chart initialization settings, or model-level random-stream reset parameters, but the root mechanism was not pinned down. This affects only the random-walk-driven signals (`gCompressorRPM`, `gTorqueCommand`); it does **not** affect the deterministic findings above.
+- `Stateflow.Data.Props.Array.IsDynamic` intermittently failed to persist as set via the API during chart construction — workaround applied, trigger condition not fully understood.
+- The 1000ms-period `gFlowRequest` signal chain shows delay/quantization behavior (up to ~1.92s) inconsistent with the 0–110ms pattern seen elsewhere; investigated but not fully root-caused — deprioritized as a low-value-for-effort side finding rather than pursued to completion.
+
+---
+
 ## Cross-Module Path Notes
 
-The four module folders are independent (no shared `src/` or common library) — some scripts consume another module's output and their paths will need adjusting to your actual layout (the `../Python_analysis/...`-style relative paths above are illustrative, not guaranteed to match your setup):
+The module folders are independent (no shared `src/` or common library) — some scripts consume another module's output and their paths will need adjusting to your actual layout (the `../Python_analysis/...`-style relative paths above are illustrative, not guaranteed to match your setup):
 
 - `LSTM_Autoencoder/prepare_windows.py`'s `--input` needs `uniform_100ms.csv` produced by `Python_analysis`
 - `bus_load_analysis/bus_load_real_measurement.py`'s `--long-csv` needs `decoded_long.csv` produced by `Python_analysis`
 - `delay_analysis/delay_analysis.py`'s `CAN.asc`/`Eth.asc` are independently captured CANoe Logging Block exports, with no output dependency on the other modules
+- `simulink/CANBusMinTest.slx` shares the same three DBC files as `Python_analysis/data/` (copied into `simulink/` for the model's own use) but is otherwise self-contained — no dependency on any other module's output

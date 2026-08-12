@@ -18,6 +18,14 @@ Logs/Model3_Scenarios.asc
 *.dat
 *.log
 
+# ---- Simulink/MATLAB-generated runtime/cache files (safe to regenerate, not source) ----
+# slprj/ is Simulink's own project cache (code-gen intermediates, sim acceleration
+# cache) — auto-regenerated on next simulation run, not source, should not be tracked.
+simulink/slprj/
+slprj/
+*.slxc
+*.autosave
+
 # ---- Python ----
 __pycache__/
 *.pyc

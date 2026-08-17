@@ -1,0 +1,75 @@
+/*============================================================================
+  C3_DelayMeasurementTrigger.can  --  C3-4: minimal hard-cutoff trigger
+  for delay-measurement data collection.
+
+  PURPOSE: trigger one clean hard-cutoff sequence (normal -> soft-derate
+  -> hard cutoff) with NO other fault injection or UDS checkpoint
+  activity mixed in, so CanEthSignalGateway.can's forwarded samples
+  (BMSmaxPackTemperature, BMS_maxDischargePower) cover all three
+  operating regimes for C3-4's delay statistics, without being
+  contaminated by unrelated test activity.
+
+  NOT a reuse of SafetyMonitor_FaultInjectionTest.can's testcase --
+  that file's hard-cutoff trigger (checkpoint 3) is coupled with
+  SuppressTorqueResponse (deliberately breaking DriveInverter_ECU's
+  response for a DIFFERENT test purpose, Rule 5 validation) and comes
+  after two earlier checkpoints (BMSthermal suppression) that this
+  measurement run does not want mixed into the CAN traffic being
+  logged. This file is deliberately narrower: hard-cutoff trigger only,
+  copied from the same trigger mechanism (identical system variable
+  values, confirmed already working in both C2's EthTester_UdsValidation.
+  can and SafetyMonitor_FaultInjectionTest.can), nothing else.
+
+  USAGE: enable Logging 2 (Eth) and Logging 3 (CAN) blocks in
+  Measurement Setup before starting this measurement, run this testcase,
+  then export/save both .asc files once it completes.
+============================================================================*/
+
+void MainTest()
+{
+  write("[C3_DelayMeasurementTrigger] === Starting hard-cutoff trigger for "
+        "C3-4 delay measurement data collection ===");
+
+  write("[C3_DelayMeasurementTrigger] Phase 1: normal operation, no trigger "
+        "yet -- letting CanEthSignalGateway forward several cycles of "
+        "baseline (~25C) samples first.");
+  testWaitForTimeout(3000);
+
+  write("[C3_DelayMeasurementTrigger] Phase 2: triggering active-fault hard "
+        "cutoff (target 70C, rate 1.5C/s, ~27s to cross 65C threshold) -- "
+        "same trigger mechanism as C2's EthTester_UdsValidation.can and "
+        "SafetyMonitor_FaultInjectionTest.can, no other fault injection "
+        "mixed in.");
+  @sysvar::Anomaly::CellTempRiseRate = 1.5;
+  @sysvar::Anomaly::CellTempTargetMax = 70.0;
+  @sysvar::Anomaly::TriggerCellTempRise = 1;
+
+  testWaitForTimeout(35000); // ~27s to cross 65C + margin -- covers the
+                               // soft-derate ramp (normal -> derating)
+                               // and the hard cutoff itself, giving
+                               // CanEthSignalGateway samples across all
+                               // three regimes for this measurement run
+
+  write("[C3_DelayMeasurementTrigger] Phase 3: hard cutoff should now be "
+        "latched. Waiting 3000ms more to collect a few post-cutoff "
+        "(frozen-state) samples before stopping.");
+  testWaitForTimeout(3000);
+
+  @sysvar::Anomaly::TriggerCellTempRise = 0; // tidy up, though the hard
+                                                // cutoff itself is latched
+                                                // for the rest of this run
+                                                // regardless (per
+                                                // Battery_ECU.can's design
+                                                // -- see project notes)
+
+  write("[C3_DelayMeasurementTrigger] === Trigger sequence complete. Stop "
+        "the measurement now and export/save both Logging 2 (Eth) and "
+        "Logging 3 (CAN) .asc files. ===");
+
+  stop();
+}
+
+testcase C3DelayMeasurementTrigger()
+{
+  MainTest();
+}

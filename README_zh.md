@@ -6,6 +6,18 @@
 
 ```
 Model3/
+├── CANdb/                             # Model3_Battery.dbc、Model3_Drive.dbc、Model3_Thermal.dbc
+├── Nodes/                             # CANoe/CAPL仿真节点（见第0节）
+│   ├── Battery_ECU.can
+│   ├── ThermalCtrl_ECU.can
+│   ├── DriveInverter_ECU.can
+│   ├── TestScenarios.can
+│   ├── SafetyMonitor_ECU.can
+│   ├── SafetyMonitor_FaultInjectionTest.can
+│   ├── UDS_DiagnosticsTest.can
+│   ├── DoIP_Gateway.can
+│   └── EthTester_UdsValidation.can
+├── Model3.cfg                         # CANoe工程文件
 ├── Python_analysis/
 │   ├── data/
 │   ├── src/                          # parse_asc.py, extract_anchor_signals.py,
@@ -36,6 +48,52 @@ Model3/
     ├── Model3_Drive.dbc
     └── Model3_Thermal.dbc
 ```
+
+---
+
+## 0. Nodes —— CANoe/CAPL仿真节点
+
+### 依赖安装
+
+Vector CANoe（本项目`.cfg`工程本身在CANoe中搭建并验证，需支持CAN与以太网双通道）。三份DBC（`CANdb/`）需挂载到CAN通道；以太网侧节点还需在Simulation Setup里挂载`DOIP`与`OSEK_TP`两个Node Layer DLL组件。
+
+### `Nodes/`里有什么
+
+这是整个项目的核心仿真层——下面文档记录的Python/LSTM/总线负载/延迟分析/Simulink各模块，要么消费这一层产出的`.asc`日志，要么复现这一层用CAPL实现的因果链逻辑。
+
+**三个业务ECU节点**（实现核心因果链：电池异常→热管理响应→扭矩降额）：
+
+- **`Battery_ECU.can`** —— 被动一阶热漂移(`kThermalTau=90s`)+主动异常线性爬升注入，双向对称冷/热软限降额，硬断保护（65℃阈值，200ms OPENING→OPEN过渡，Freeze Frame式信号冻结而非归零），模拟电源循环重置(`SimulatePowerCycle()`，由`Anomaly::RequestPowerCycle`触发)。同时承载UDS诊断服务栈：`0x19 ReadDTCInformation`（子功能0x02/0x04）、`0x14 ClearDiagnosticInformation`、`0x22 ReadDataByIdentifier`（5个DID，其中2个采用"诊断网关"模式——被动缓存其他ECU的总线广播来代查）、`0x7F`负响应（覆盖7种NRC场景）。已从裸帧诊断收发迁移到标准ISO-TP（CanTp）协议栈，以兼容DoIP网关（见下）。
+- **`ThermalCtrl_ECU.can`** —— 冷却流量/压缩机响应状态机（三档控速，500ms响应延迟门控），监听总线`BMS_contactorState==1`（硬断）后冻结全部热管理信号。
+- **`DriveInverter_ECU.can`** —— 根据`BMS_maxDischargePower`做扭矩软限跟随，硬断后按`kHardCutoffTau=0.4s`一阶指数衰减扭矩至近零。
+
+**测试驱动模块**：
+
+- **`TestScenarios.can`** —— CAPL Test Module，驱动约121.5分钟的四阶段自动化场景序列（Phase0正常基线/Phase1低温被动/Phase2高温被动软限/Phase3高温主动硬断），用于生成`Python_analysis`与`LSTM_Autoencoder`所需的`.asc`日志。
+- **`UDS_DiagnosticsTest.can`** —— 独立Test Module，端到端验证`Battery_ECU.can`的UDS诊断栈（CAN侧直连），14个检查点覆盖完整DTC生命周期（硬断前后/电源循环后存续/`0x14`清除后）、全部5个DID、Freeze Frame（空/有内容）及负响应场景。
+
+**独立安全监控节点**（参考ISO 26262思路的合理性监控，设计说明详见`SafetyMonitor_ISO26262_Reference.md`）：
+
+- **`SafetyMonitor_ECU.can`** —— 第四个节点，与三个业务ECU物理/逻辑独立（避免共因失效），仅被动监听总线。三条规则各覆盖不同故障类别：**规则1**合理性检查（温度↔压缩机档位一致性，300ms容忍窗口应对正常响应滞后）；**规则4**通信超时监督（5条核心报文，超过各自周期3倍未收到即报警）；**规则5**跨域响应时序监控（硬断→扭矩指令衰减，阈值=`kHardCutoffTau × 8`≈3.2秒，直接复用`DriveInverter_ECU.can`已有时间常数而非拍脑袋数字）。
+- **`SafetyMonitor_FaultInjectionTest.can`** —— 独立Test Module，针对三条规则各注入一次真实故障（伪造`ID227CMP_state`报文/抑制`ID312BMSthermal`广播/抑制扭矩衰减响应），验证每条规则在故障条件下确实报警，而不只是正常场景下保持沉默。
+
+**DoIP网关/以太网诊断**（车载以太网扩展方向——通过以太网DoIP tester访问CAN侧诊断）：
+
+- **`DoIP_Gateway.can`** —— 手写（不用`CCI_DoIP.cin`/`CCI_CanTP.cin`，两者若同时引入会因声明同名钩子函数冲突而编译失败）传输层网关，用底层`DoIP_DataReq`/`CanTpSendData`调用把以太网/DoIP侧的UDS请求转发给CAN侧的`Battery_ECU.can`并转发回响应。内置CanTp连接句柄过滤机制，避免CAN侧直连的诊断流量（如单独运行`UDS_DiagnosticsTest.can`）被误判为待转发响应。
+- **`EthTester_UdsValidation.can`** —— 独立Test Module，逐字节复用`UDS_DiagnosticsTest.can`的14个检查点，但改为经`DoIP_Gateway`走以太网/DoIP路径发送（而非CAN侧直连），验证tester→网关→`Battery_ECU`→网关→tester完整往返链路。
+
+另有一个CAN↔以太网**信号转发**网关（`CanEthSignalGateway.can`/`CanEthSignalReceiver.can`，14字节简化UDP载荷，非SOME/IP），被`delay_analysis/delay_analysis.py`的`Eth.asc`输入间接引用（见第4节），但其`.can`源文件未包含在本次`Nodes/`快照中。
+
+### 如何运行
+
+1. 在CANoe中打开`Model3.cfg`（或新建CAN 500kBaud工程，挂载`CANdb/`下三份DBC与`Nodes/`下全部`.can`文件，并为以太网节点新增以太网通道+`DOIP`/`OSEK_TP`两个Node Layer DLL组件）。
+2. 选择目标Test Module作为当前Test Configuration——`TestScenarios.can`用于完整四阶段数据生成跑批，`UDS_DiagnosticsTest.can`/`SafetyMonitor_FaultInjectionTest.can`/`EthTester_UdsValidation.can`用于对应的专项验证跑批——启动测量。
+3. 从Write窗口读取PASS/FAIL与违规告警输出（本项目不依赖CANoe自动化Test Report判定机制，该机制在本环境下被验证不可靠，详见`UDS_DiagnosticsTest.can`文件内注释）。
+4. 导出CAN/以太网Logging Block为`.asc`，供`Python_analysis`、`bus_load_analysis`、`delay_analysis`下游使用。
+
+### 已知问题
+
+`Battery_ECU.can`内部两个独立、无同步机制的100ms `msTimer`（`tmrPowerCycleCheck`/`tmrTemperatureDerivedLogic`）相对触发顺序未定义——在特定时序巧合下，可能导致`SafetyMonitor_ECU.can`的规则1在一次模拟电源循环后短暂复现告警，尽管`ThermalCtrl_ECU.can`/`DriveInverter_ECU.can`本身的解冻逻辑工作正常。根因已完成理论分析（尚未经实测时间戳最终坐实），**记录为未修复的已知问题**（低优先级、影响面窄），详见`KnownIssue_ThermalCtrl_PowerCycle_Desync_Part2_CrossTimer.md`。
 
 ---
 

@@ -6,6 +6,18 @@ Repository layout referenced below (paths are relative to the `Model3/` project 
 
 ```
 Model3/
+├── CANdb/                             # Model3_Battery.dbc, Model3_Drive.dbc, Model3_Thermal.dbc
+├── Nodes/                             # CANoe/CAPL simulation nodes (see section 0)
+│   ├── Battery_ECU.can
+│   ├── ThermalCtrl_ECU.can
+│   ├── DriveInverter_ECU.can
+│   ├── TestScenarios.can
+│   ├── SafetyMonitor_ECU.can
+│   ├── SafetyMonitor_FaultInjectionTest.can
+│   ├── UDS_DiagnosticsTest.can
+│   ├── DoIP_Gateway.can
+│   └── EthTester_UdsValidation.can
+├── Model3.cfg                         # CANoe project file
 ├── Python_analysis/
 │   ├── data/
 │   ├── src/                          # parse_asc.py, extract_anchor_signals.py,
@@ -36,6 +48,52 @@ Model3/
     ├── Model3_Drive.dbc
     └── Model3_Thermal.dbc
 ```
+
+---
+
+## 0. Nodes — CANoe/CAPL Simulation Nodes
+
+### Dependencies
+
+Vector CANoe (this project's own `.cfg` was built and verified in CANoe with Vehicle Network Toolbox-equivalent CAN/Ethernet support). The three DBCs in `CANdb/` must be mounted on the CAN channel; the Ethernet nodes additionally require the `DOIP` and `OSEK_TP` Node Layer DLLs to be attached in Simulation Setup.
+
+### What's in `Nodes/`
+
+This is the primary CANoe/CAPL simulation this whole project is built around — the Python/LSTM/bus-load/delay/Simulink modules documented below all consume data this layer produces (`.asc` logs) or model the causal chain it implements in CAPL.
+
+**Three business ECUs** (implement the core causal chain: battery anomaly → thermal response → torque derate):
+
+- **`Battery_ECU.can`** — passive one-order thermal drift (`kThermalTau=90s`) + active anomaly injection (linear ramp), symmetric hot/cold soft-limit power derate, hard-cutoff protection (65°C threshold, 200ms OPENING→OPEN transition, Freeze-Frame-style signal freeze rather than zeroing), simulated power-cycle reset (`SimulatePowerCycle()`, triggered via `Anomaly::RequestPowerCycle`). Also hosts the UDS diagnostic service stack: `0x19 ReadDTCInformation` (sub-functions 0x02/0x04), `0x14 ClearDiagnosticInformation`, `0x22 ReadDataByIdentifier` (5 DIDs, including a diagnostic-gateway pattern for two DIDs owned by other ECUs — passively cached from their bus broadcasts), and `0x7F` negative responses (7 NRC scenarios). Migrated from raw-frame diagnostic handling to standard ISO-TP (CanTp) transport for DoIP-gateway compatibility (see below).
+- **`ThermalCtrl_ECU.can`** — cooling-flow/compressor response state machine (three-tier compressor speed, 500ms response-delay gating), freezes all thermal signals on `BMS_contactorState==1` (hard cutoff observed via bus).
+- **`DriveInverter_ECU.can`** — torque soft-limit tracking from `BMS_maxDischargePower`, plus hard-cutoff exponential torque decay (`kHardCutoffTau=0.4s`) to near-zero.
+
+**Test drivers**:
+
+- **`TestScenarios.can`** — CAPL Test Module driving the ~121.5-minute, four-phase automated scenario sequence (Phase0 normal baseline / Phase1 cold passive / Phase2 hot passive soft-limit / Phase3 hot active hard-cutoff) used to generate the `.asc` logs consumed by `Python_analysis` and `LSTM_Autoencoder`.
+- **`UDS_DiagnosticsTest.can`** — standalone Test Module validating `Battery_ECU.can`'s UDS stack end-to-end over CAN; 14 checkpoints covering the full DTC lifecycle (pre/post hard-cutoff, post power-cycle persistence, post-`0x14` clearance), all 5 DIDs, Freeze Frame (empty and populated), and negative-response scenarios.
+
+**Independent safety monitor** (ISO 26262-inspired plausibility monitoring — see `SafetyMonitor_ISO26262_Reference.md` for the design rationale):
+
+- **`SafetyMonitor_ECU.can`** — a fourth node, physically and logically independent from the three business ECUs (avoids common-cause failure), passively listening to the bus only. Three rules, each covering a different fault-mode category: **Rule 1** plausibility check (temperature↔compressor-tier consistency, 300ms tolerance window against normal response lag); **Rule 4** communication-timeout supervision (5 core messages, alarms if not received within 3× each message's own period); **Rule 5** cross-domain response-time monitoring (hard-cutoff → torque-command decay, threshold = `kHardCutoffTau × 8` ≈ 3.2s, derived from `DriveInverter_ECU.can`'s own time constant rather than a hand-picked number).
+- **`SafetyMonitor_FaultInjectionTest.can`** — standalone Test Module injecting one real fault per rule (forged `ID227CMP_state` frame / suppressed `ID312BMSthermal` broadcast / suppressed torque-decay response) to confirm each rule actually fires under fault conditions, not just stays silent during normal runs.
+
+**DoIP gateway / Ethernet diagnostics** (car-network extension direction — CAN-side diagnostics reachable via a DoIP tester over Ethernet):
+
+- **`DoIP_Gateway.can`** — hand-rolled (no `CCI_DoIP.cin`/`CCI_CanTP.cin`, both of which declare conflicting same-named hook functions if combined) transport-layer gateway using low-level `DoIP_DataReq`/`CanTpSendData` calls, forwarding UDS requests from the Ethernet/DoIP side to `Battery_ECU.can` on CAN and relaying responses back. Includes a CanTp-connection-handle filter so CAN-side-only diagnostic traffic (e.g. a direct `UDS_DiagnosticsTest.can` run) isn't mistakenly re-forwarded to Ethernet.
+- **`EthTester_UdsValidation.can`** — standalone Test Module mirroring `UDS_DiagnosticsTest.can`'s 14 checkpoints byte-for-byte, sent over the Ethernet/DoIP path through `DoIP_Gateway` instead of directly on CAN — validates the full tester → gateway → `Battery_ECU` → gateway → tester round trip.
+
+A further CAN↔Ethernet **signal-forwarding** gateway (`CanEthSignalGateway.can`/`CanEthSignalReceiver.can`, simplified 14-byte UDP payload, not SOME/IP) is referenced by `delay_analysis/delay_analysis.py`'s `Eth.asc` input (see section 4) but its `.can` source is not included in this snapshot of `Nodes/`.
+
+### How to run
+
+1. Open `Model3.cfg` in CANoe (or mount the three `CANdb/*.dbc` files and the `Nodes/*.can` files into a new CAN 500kBaud project, adding an Ethernet channel + `DOIP`/`OSEK_TP` Node Layer DLLs for the Ethernet nodes).
+2. Pick the desired Test Module as the active Test Configuration — `TestScenarios.can` for the full 4-phase data-generating run, `UDS_DiagnosticsTest.can`/`SafetyMonitor_FaultInjectionTest.can`/`EthTester_UdsValidation.can` for the respective focused validation runs — and start the measurement.
+3. Read PASS/FAIL and violation output from the Write window (this project does not rely on CANoe's automated Test Report verdicts, which were found unreliable in this environment — see the in-file comments in `UDS_DiagnosticsTest.can`).
+4. Export CAN/Ethernet Logging Blocks as `.asc` for downstream consumption by `Python_analysis`, `bus_load_analysis`, and `delay_analysis`.
+
+### Known issue
+
+`Battery_ECU.can` internally uses two independent, unsynchronized 100ms `msTimer`s (`tmrPowerCycleCheck` / `tmrTemperatureDerivedLogic`) whose relative firing order is undefined by CAPL — under a narrow timing coincidence, this can cause `SafetyMonitor_ECU.can`'s Rule 1 to re-fire briefly right after a simulated power cycle, even though the underlying unfreeze logic in `ThermalCtrl_ECU.can`/`DriveInverter_ECU.can` itself works correctly. Root cause is analyzed (not yet confirmed against timestamped evidence) and **recorded as an open, unfixed issue** — low priority, narrow impact — in `KnownIssue_ThermalCtrl_PowerCycle_Desync_Part2_CrossTimer.md`.
 
 ---
 

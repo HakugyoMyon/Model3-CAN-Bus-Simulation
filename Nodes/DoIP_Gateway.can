@@ -1,6 +1,6 @@
 /*@!Encoding:936*/
 /*
- * DoIP_Gateway.can  --  C1 stage draft, v3b, NOT yet compiled/verified
+ * DoIP_Gateway.can  --  C1 stage draft, v4
  *
  * CHANGE FROM v3: v3 (gECU="GW", no Diagnostic Description attached at
  * all) failed with a specific, informative error instead of silence:
